@@ -1,0 +1,421 @@
+/// What the GPU gets each frame: the camera, what is in view at which level of detail, bones and particles.
+namespace game
+
+/// One drawn copy of a model (64 bytes): three rows of a matrix, tint, first bone + 1 (0 = stiff), fade 0..1, glow.
+@derive(Copy) @repr(C)
+pub struct Inst2 { pub m: [f32; 12], pub tint: u32, pub bone: u32, pub fade: f32, pub glow: f32 }
+/// One particle (32 bytes).
+@derive(Copy) @repr(C)
+pub struct Dot { pub p: bloodshot.V3, pub size: f32, pub color: u32, pub kind: u32, pub age: f32, pub turn: f32 }
+
+pub const KEYS: u64 = 249
+/// Marks something of this frame in the list of visible things.
+priv const LIVE: u32 = 0x80000000
+
+/// A view one can test balls against.
+@derive(Copy)
+pub struct Eye { pub p: bloodshot.V3, pub f: bloodshot.V3, pub r: bloodshot.V3, pub u: bloodshot.V3, pub tx: f32, pub ty: f32, pub sx: f32, pub sy: f32 }
+pub fn eye_new(p: bloodshot.V3, look: bloodshot.V3, fov: f32, aspect: f32) -> Eye {
+    let f = look.sub(p).unit()
+    let r = f.cross(vec(0.0, 1.0, 0.0)).unit()
+    let u = r.cross(f)
+    let ty = std.f32.sin(fov * 0.5) / std.f32.cos(fov * 0.5)
+    let tx = ty * aspect
+    Eye { p, f, r, u, tx, ty, sx: std.f32.sqrt(1.0 + tx * tx), sy: std.f32.sqrt(1.0 + ty * ty) }
+}
+@inline pub fn Eye.sees(e: Eye, c: bloodshot.V3, r: f32) -> bool {
+    let d = c.sub(e.p)
+    let z = d.dot(e.f)
+    if z < -r { return false }
+    if std.f32.abs(d.dot(e.r)) > z * e.tx + r * e.sx { return false }
+    std.f32.abs(d.dot(e.u)) <= z * e.ty + r * e.sy
+}
+/// The matrix for WebGL, column by column, into out[at..at + 16].
+priv fn eye_matrix(e: Eye, near: f32, far: f32, mut out: [f32], at: u64) {
+    let ax = 1.0 / e.tx
+    let ay = 1.0 / e.ty
+    let a = (far + near) / (near - far)
+    let b = 2.0 * far * near / (near - far)
+    let rows = [e.r.x * ax, e.u.x * ay, -e.f.x * a, e.f.x, e.r.y * ax, e.u.y * ay, -e.f.y * a, e.f.y, e.r.z * ax, e.u.z * ay, -e.f.z * a, e.f.z, -e.r.dot(e.p) * ax, -e.u.dot(e.p) * ay, e.f.dot(e.p) * a + b, -e.f.dot(e.p)]
+    for i in 0..16u64 { out[at + i] = rows[i] }
+}
+
+pub const LIGHT_X: f32 = 0.46
+pub const LIGHT_Y: f32 = 0.74
+pub const LIGHT_Z: f32 = 0.49
+/// A box of light round `c`, moved in whole texels so that shadows do not crawl.
+priv fn light_matrix(c: bloodshot.V3, half: f32, texels: f32, mut out: [f32], at: u64) {
+    let f = vec(-LIGHT_X, -LIGHT_Y, -LIGHT_Z).unit()
+    let r = f.cross(vec(0.0, 1.0, 0.0)).unit()
+    let u = r.cross(f)
+    let step = 2.0 * half / texels
+    let cx = std.f32.floor(c.dot(r) / step) * step
+    let cy = std.f32.floor(c.dot(u) / step) * step
+    let cz = c.dot(f)
+    let d: f32 = 90.0
+    let rows = [r.x / half, u.x / half, f.x / d, 0.0f32, r.y / half, u.y / half, f.y / d, 0.0, r.z / half, u.z / half, f.z / d, 0.0, -cx / half, -cy / half, -cz / d, 1.0]
+    for i in 0..16u64 { out[at + i] = rows[i] }
+}
+
+// ---- the camera ----------------------------------------------------------------------------------------------------
+pub fn camera_move(mut g: Game, look_x: f32, look_y: f32, hs: [f32]) {
+    let dt = g.dt
+    if g.phase == 0 {
+        // The title: a slow flight round the stone head.
+        let a = std.f32.sin(g.time * 0.09) * 0.75
+        g.cam_p = vec(std.f32.sin(a) * 34.0, PLAZA_H + 8.5 + std.f32.sin(g.time * 0.13) * 2.5, GATE_Z + std.f32.cos(a) * 34.0)
+        g.cam_look = vec(0.0, PLAZA_H + 6.4, GATE_Z)
+        return
+    }
+    g.cam_yaw -= look_x
+    g.cam_pitch = std.f32.clamp(g.cam_pitch + look_y, -0.55, 1.25)
+    g.cam_rest = if look_x != 0.0 || look_y != 0.0 { 0.0 } else { g.cam_rest + dt }
+    let h = g.hero
+    // Nobody steers the camera: it turns gently after the hero, except when they run towards it.
+    if g.cam_rest > 1.2 && h.speed > 1.5 {
+        let d = turn_to(g.cam_yaw, h.yaw)
+        if std.f32.abs(d) < 2.3 { g.cam_yaw += d * std.f32.min(1.0, dt * 0.95 * smooth(1.2, 2.4, g.cam_rest)) }
+        let calm = if h.act == SWINGING { 0.12f32 } else { 0.3 }
+        g.cam_pitch += (calm - g.cam_pitch) * std.f32.min(1.0, dt * 0.5)
+    }
+    g.cam_yaw = turn_to(0.0, g.cam_yaw)
+    let goal = h.p.add(vec(0.0, 1.5, 0.0))
+    if g.cam_look.distance(goal) > 25.0 { g.cam_look = goal }
+    let k = 1.0 - std.f32.exp(-dt * 16.0)
+    g.cam_look.x += (goal.x - g.cam_look.x) * k
+    g.cam_look.z += (goal.z - g.cam_look.z) * k
+    g.cam_look.y += (goal.y - g.cam_look.y) * (1.0 - std.f32.exp(-dt * if h.on_ground != 0 { 9.0f32 } else { 6.0 }))
+    let (sn, cn) = std.f32.sin_cos(g.cam_yaw)
+    let (sp, cp) = std.f32.sin_cos(g.cam_pitch)
+    let back = vec(-sn * cp, sp, -cn * cp)
+    let want: f32 = if h.act == SWINGING { 8.6 } else { 6.4 }
+    // Hills and trench walls push the camera in.
+    let free = want
+    for i in 1..13u32 {
+        let d = want * i.to_f32() / 12.0
+        let q = g.cam_look.add(back.mul(d))
+        if height_at(hs, q.x, q.z) + 0.35 > q.y { free = std.f32.max(1.3, d - want / 12.0); break }
+    }
+    g.cam_dist = if free < g.cam_dist { mix(g.cam_dist, free, 1.0 - std.f32.exp(-dt * 18.0)) } else { mix(g.cam_dist, free, 1.0 - std.f32.exp(-dt * 2.6)) }
+    let p = g.cam_look.add(back.mul(g.cam_dist))
+    p.y = std.f32.max(p.y, std.f32.max(height_at(hs, p.x, p.z), water_at(p.x, p.z)) + 0.3)
+    if g.shake > 0.0 {
+        let s = g.shake * g.shake * 0.5
+        p.x += std.f32.sin(g.time * 71.0) * s
+        p.y += std.f32.sin(g.time * 83.0 + 1.0) * s
+        g.shake = std.f32.max(0.0, g.shake - dt * 1.3)
+    }
+    g.cam_p = p
+}
+
+// ---- what moves ----------------------------------------------------------------------------------------------------
+/// A point on a bone: where `q` of the resting body is now.
+priv fn on_bone(bones: [f32], at: u64, q: bloodshot.V3) -> bloodshot.V3 {
+    let o = at * 12
+    vec(bones[o] * q.x + bones[o + 1] * q.y + bones[o + 2] * q.z + bones[o + 3], bones[o + 4] * q.x + bones[o + 5] * q.y + bones[o + 6] * q.z + bones[o + 7], bones[o + 8] * q.x + bones[o + 9] * q.y + bones[o + 10] * q.z + bones[o + 11])
+}
+priv fn spun(p: bloodshot.V3, yaw: f32, s: f32) -> bloodshot.Transform3D { at_yaw(p.x, p.y, p.z, yaw, s) }
+/// A rope or liana of one metre pieces from a to b.
+priv fn rope(mut g: Game, a: bloodshot.V3, b: bloodshot.V3, thick: f32, piece: f32) {
+    let d = b.sub(a)
+    let len = d.length()
+    let n = std.f32.max(1.0, std.f32.floor(len / piece + 0.5))
+    let up = d.mul(-1.0 / len)
+    let side = up.cross(vec(0.13, 0.05, 0.99)).unit()
+    let front = side.cross(up)
+    let s = len / n
+    for i in 0..n.to_u32() {
+        let o = a.add(d.mul(i.to_f32() / n))
+        show(mut g, ROPE, bloodshot.Transform3D { x: side.mul(thick), y: up.mul(s * 1.02), z: front.mul(thick), origin: o }, no_tint(), 0, 0.0)
+    }
+}
+
+/// Lists everything that is not part of the garden, and poses the characters.
+pub fn draw_all(mut g: Game, e: Eye, hs: [f32], mut bones: [f32]) {
+    g.ndraw = 0
+    let t = g.time
+    let white = no_tint()
+    // The hero and what they hold.
+    if g.phase != 0 {
+        let pose = hero_pose(g)
+        let _ = pose.write(hero_rig(), 0, mut bones)
+        // Blinks while nothing can hurt them.
+        let blink = if g.hero.safe_t > 0.0 && std.f32.sin(t * 30.0) > 0.2 { 0.55f32 } else { 0.0 }
+        show(mut g, HERO, bloodshot.Transform3D {}, white, 1, blink)
+        let hand = on_bone(bones, 6, vec(-0.43, 0.79, 0.06))
+        if g.hero.nuts > 0 && g.hero.act == WALKING && (g.hero.throw_t < 0.12 || g.hero.throw_t > 0.5) { show(mut g, COCONUT, spun(hand, g.hero.yaw, 0.85), white, 0, 0.0) }
+        // Idols one carries follow as small spirits.
+        let n = 0u32
+        for i in 0..3u64 {
+            if g.idols[i] != 1 { continue }
+            let a = g.hero.yaw + std.f32.PI + (n.to_f32() - 0.5) * 0.9 + std.f32.sin(t * 0.9) * 0.2
+            let q = g.hero.p.add(vec(std.f32.sin(a) * 1.05, 1.5 + std.f32.sin(t * 2.2 + n.to_f32()) * 0.14, std.f32.cos(a) * 1.05))
+            show(mut g, IDOL_SUN + i.to_u32(), spun(q, t * 1.4, 0.5), white, 0, 0.35)
+            n += 1
+        }
+    }
+    // The monkeys.
+    for i in 0..APES {
+        let a = g.apes[i]
+        if a.p.distance(e.p) > 130.0 { continue }
+        let slot = 17 * (i + 1)
+        let pose = ape_pose(g, i)
+        let _ = pose.write(monkey_rig(), slot, mut bones)
+        show(mut g, MONKEY, bloodshot.Transform3D {}, white, slot.to_u32() + 1, a.flash * 0.8)
+        if a.mood == AIMS && a.t > 0.15 { show(mut g, COCONUT, spun(on_bone(bones, slot + 6, vec(-0.31, 0.3, 0.05)), t, 0.95), white, 0, 0.12 + 0.12 * std.f32.sin(t * 20.0)) }
+        if a.mood == BEGS && a.p.distance(g.hero.p) < 22.0 { show(mut g, BANANA_BUNCH, spun(a.p.add(vec(0.0, 1.62 + std.f32.sin(t * 3.0) * 0.07, 0.0)), t * 1.6, 0.85), white, 0, 0.22) }
+    }
+    {
+        let pose = king_pose(g)
+        let slot = 17 * (APES + 1)
+        let _ = pose.write(king_rig(), slot, mut bones)
+        show(mut g, KING, bloodshot.Transform3D {}, white, slot.to_u32() + 1, 0.0)
+    }
+    // Things in the air and to pick up.
+    for i in 0..NUTS { if g.nuts[i].live != 0 {
+        let n = g.nuts[i]
+        let m = spun(n.p, std.f32.atan2(n.v.x, n.v.z), 1.05).pitch(n.spin)
+        show(mut g, COCONUT, m, white, 0, if n.from_ape == 1 && n.life > 6.5 { 0.25 } else { 0.0 })
+    } }
+    for i in 0..PICKS {
+        let q = g.picks[i]
+        if q.kind == 0 || q.wait > 0.0 || q.p.distance(e.p) > 60.0 { continue }
+        let y = std.f32.sin(t * 2.4 + i.to_f32()) * 0.08
+        show(mut g, q.kind, spun(q.p.add(vec(0.0, y + 0.08, 0.0)), t * 1.3 + i.to_f32(), 1.35), white, 0, 0.16 + 0.1 * std.f32.sin(t * 4.0 + i.to_f32()))
+    }
+    // Lianas to swing on, and the thick one they hang from.
+    for i in 0..VINES {
+        let v = g.vines[i]
+        if v.top.distance(e.p) > 90.0 { continue }
+        rope(mut g, v.top, vine_point(v, v.len), 1.7, 1.0)
+        show(mut g, ORCHID, spun(vine_point(v, v.len), v.a, 0.7), white, 0, 0.0)
+        if i > 2 { rope(mut g, v.top.add(vec(-7.0, 2.6, 0.6)), v.top, 2.0, 2.0); rope(mut g, v.top, v.top.add(vec(7.0, 2.6, -0.6)), 2.0, 2.0) }
+    }
+    if e.p.distance(vec(88.0, 18.0, RAVINE_Z)) < 100.0 {
+        let y = RAVINE_H + 11.0
+        for (a, b) in [(vec(65.0, y + 2.4, RAVINE_Z - 4.0), g.vines[0].top), (g.vines[0].top, g.vines[1].top), (g.vines[1].top, g.vines[2].top), (g.vines[2].top, vec(110.0, y + 2.6, RAVINE_Z - 4.0))] {
+            let m = a.lerp(b, 0.5).sub(vec(0.0, 0.7, 0.0))
+            rope(mut g, a, m, 2.4, 1.9)
+            rope(mut g, m, b, 2.4, 1.9)
+        }
+        // The bridge unrolls piece by piece after the Moon idol.
+        if g.bridge > 0.0 { for i in 0..3u32 {
+            let k = smooth(i.to_f32() * 0.3, i.to_f32() * 0.3 + 0.4, g.bridge)
+            if k <= 0.0 { continue }
+            let len = (RAVINE_X1 - RAVINE_X0) / 3.0
+            let x1 = RAVINE_X1 - i.to_f32() * len
+            let x0 = x1 - len * k
+            let ya = bridge_y(x0)
+            let yb = bridge_y(x1)
+            show(mut g, BRIDGE, bloodshot.Transform3D { x: vec((x1 - x0) / 14.0, (yb - ya) / 14.0, 0.0), y: vec(0.0, 1.0, 0.0), z: vec(0.0, 0.0, 1.0), origin: vec((x0 + x1) * 0.5, (ya + yb) * 0.5, RAVINE_Z + 4.6) }, white, 0, 0.0)
+        } }
+    }
+    // The gate.
+    let up = g.gate * g.gate * (3.0 - 2.0 * g.gate)
+    let shiver = if g.gate > 0.0 && g.gate < 1.0 { std.f32.sin(t * 50.0) * 0.03 } else { 0.0f32 }
+    show(mut g, GATE_JAW, at(shiver, PLAZA_H - 0.1 + up * 4.25, GATE_Z + 2.4), white, 0, 0.0)
+    for i in 0..3u64 {
+        if g.idols[i] == 0 {
+            let q = idol_place(i)
+            show(mut g, IDOL_SUN + i.to_u32(), spun(q.add(vec(0.0, 0.06 + std.f32.sin(t * 2.0) * 0.06, 0.0)), t * 0.8, 1.05), white, 0, 0.2 + 0.12 * std.f32.sin(t * 3.0))
+        } else if g.idols[i] == 2 { show(mut g, IDOL_SUN + i.to_u32(), spun(niche(i).add(vec(0.0, -0.42, 0.0)), 0.0, 1.05), white, 0, 0.3) }
+    }
+    // Hidden treasures.
+    for i in 0..TREASURES {
+        let (x, z) = treasure_place(i)
+        if dist2(x, z, e.p.x, e.p.z) > 80.0 { continue }
+        let p = vec(x, height_at(hs, x, z) - 0.03, z)
+        let found = (g.found >> i) & 1 == 1
+        if is_chest(i) {
+            let yaw = i.to_f32() * 1.3
+            let open = if found { 1.0f32 } else { 0.0 }
+            if g.prize == i + 1 { open = motion.ease_at(motion.Ease.snap(), clamp01((g.prize_t - 0.7) / 0.6)) }
+            let m = spun(p, yaw, 1.0)
+            show(mut g, CHEST, m, white, 0, 0.0)
+            show(mut g, CHEST_LID, m.compose(at(0.0, 0.6, -0.4)).pitch(-open * 1.9), white, 0, 0.0)
+        } else if !found { show(mut g, MOUND, spun(p, i.to_f32(), 1.0), white, 0, 0.0) }
+    }
+    if g.prize != 0 && g.prize_t > 1.0 {
+        let k = clamp01((g.prize_t - 1.0) / 0.6)
+        let grow = motion.ease_at(motion.Ease.snap(), k) * smooth(4.6, 4.3, g.prize_t)
+        let p = g.prize_p.add(vec(0.0, 0.5 + grow * 1.45 + std.f32.sin(t * 2.0) * 0.06, 0.0))
+        if grow > 0.01 { show(mut g, prize_kind(g.prize - 1), spun(p, t * 2.0, grow * 1.5), white, 0, 0.3) }
+    }
+    // The Sun Temple.
+    if dist2(e.p.x, e.p.z, SUN_X, -84.0) < 95.0 {
+        for i in 0..TILES {
+            let f = g.tiles[i]
+            let j = if f.t > 0.0 && f.gone == 0 { std.f32.sin(t * 60.0 + i.to_f32()) * 0.03 } else { 0.0f32 }
+            show(mut g, FLOOR_TILE, bloodshot.Transform3D { x: vec(1.13, 0.0, 0.0), y: vec(0.0, 1.0, 0.0), z: vec(0.0, 0.0, 1.03), origin: vec(SUN_X - 2.2 + (i % 3).to_f32() * 2.2 + j, SUN_H - f.fall, PIT_Z0 - 1.0 - (i / 3).to_f32() * 2.0) }.pitch(f.fall * 0.12), white, 0, 0.0)
+        }
+        for i in 0..6u32 { let (x, z) = plate_place(i); show(mut g, PLATE, at(x, SUN_H - 0.03 - if g.plate_t[i.to_u64()] > 0.0 { 0.08f32 } else { 0.0 }, z), white, 0, 0.0) }
+        for r in 0..3u32 {
+            let y = SUN_H - 1.22 + spikes_out(g, r) * 1.18
+            for c in [-2.3f32, 0.0, 2.3] { show(mut g, SPIKES, at(SUN_X + c, y, SPIKE_Z - r.to_f32() * SPIKE_STEP), white, 0, 0.0) }
+        }
+        for i in 0..DARTS { if g.darts[i].live != 0 && g.darts[i].wait <= 0.0 { show(mut g, DART, spun(g.darts[i].p, g.darts[i].dir * QUARTER, 1.1), white, 0, 0.1) } }
+        if g.ball_state == 1 || g.ball_state == 2 { show(mut g, BOULDER, spun(g.ball, 0.0, 1.82).pitch(g.ball_turn), white, 0, 0.0) }
+    }
+    // Butterflies keep the hero company wherever there is green; parrots cross the sky.
+    for i in 0..12u32 {
+        let k = i.to_f32()
+        let cx = std.f32.floor(e.p.x / 22.0 + (i % 4).to_f32() - 1.5 + 0.5) * 22.0 + std.f32.sin(k * 7.1) * 8.0
+        let cz = std.f32.floor(e.p.z / 22.0 + (i / 4).to_f32() - 1.0 + 0.5) * 22.0 + std.f32.cos(k * 5.3) * 8.0
+        let a = t * 0.7 + k * 2.4
+        let x = cx + std.f32.sin(a) * 3.0 + std.f32.sin(a * 2.7) * 0.8
+        let z = cz + std.f32.cos(a * 0.8) * 3.0
+        let y = height_at(hs, x, z)
+        if y < 0.6 { continue }
+        let flap = 0.25 + 0.75 * std.f32.abs(std.f32.sin(t * 11.0 + k))
+        show(mut g, BUTTERFLY, spun(vec(x, y + 1.3 + std.f32.sin(t * 2.3 + k) * 0.35, z), std.f32.atan2(std.f32.cos(a), -std.f32.sin(a * 0.8)), 1.0).scaled(flap, 1.0, 1.0), white, 0, 0.1)
+    }
+    for i in 0..5u32 {
+        let k = i.to_f32()
+        let a = t * (0.16 + 0.02 * k) + k * 1.3
+        let r = 34.0 + k * 9.0
+        show(mut g, PARROT, spun(vec(e.p.x * 0.6 + std.f32.sin(a) * r, 34.0 + 3.0 * std.f32.sin(t * 0.5 + k), e.p.z * 0.6 + std.f32.cos(a) * r), a + QUARTER, 1.6).pitch(1.0 + 0.12 * std.f32.sin(t * 9.0 + k)), white, 0, 0.0)
+    }
+    for (x, y, z, yaw) in [(2.8f32, 1.78f32, 139.0f32, 0.5f32), (-10.5, 4.35, -9.4, 1.0)] { show(mut g, PARROT, spun(vec(x, height_at(hs, x, z) + y, z), yaw + std.f32.sin(t * 0.7) * 0.4, 0.9), white, 0, 0.0) }
+}
+
+// ---- sorting into batches ------------------------------------------------------------------------------------------
+@derive(Copy)
+pub struct Tally { pub insts: u32, pub batches: u32, pub shadows: u32 }
+
+/// Picks what is in view, sorts it by model and detail and writes it out. The same for the shadow map, after it.
+/// `keys` is room for sorting. A batch is: kind, detail, first, count.
+pub fn draw_sort(g: Game, e: Eye, st: [Inst], cs: [u32], hs: [f32], ks: [f32], far_k: f32, light_c: bloodshot.V3, light_r: f32, mut keys: [u32], mut out: [Inst2], mut batch: [u32]) -> Tally {
+    let count: [u32; 498] = [0u32; 498]
+    let n: u64 = 0
+    let room = keys.len / 2
+    let lf = vec(-LIGHT_X, -LIGHT_Y, -LIGHT_Z).unit()
+    for j in 0..CELLS { for i in 0..CELLS {
+        let c = j * CELLS + i
+        if cs[c] == cs[c + 1] { continue }
+        let cx = (i.to_f32() + 0.5) * CELL - HALF
+        let cz = (j.to_f32() + 0.5) * CELL - HALF
+        let mid = vec(cx, height_at(hs, cx, cz) + 6.0, cz)
+        let seen = e.sees(mid, 26.0)
+        let near = std.f32.max(0.0, dist2(cx, cz, e.p.x, e.p.z) - 24.0)
+        let lit = light_r > 0.0 && dist2(cx, cz, light_c.x, light_c.z) < light_r + 26.0
+        if !seen && !lit { continue }
+        for q in cs[c].to_u64()..cs[c + 1].to_u64() {
+            let kind = st[q].kind.to_u64()
+            let o = kind * COLS
+            let far = ks[o + K_FAR] * far_k
+            if near > far { continue }
+            let s = st[q].s
+            let sy = s * st[q].sy
+            let p = st[q].p
+            let mx = p.x - e.p.x
+            let my = p.y - e.p.y
+            let mz = p.z - e.p.z
+            let d = std.f32.sqrt(mx * mx + my * my + mz * mz)
+            if d > far { continue }
+            let half = (ks[o + K_HI] - ks[o + K_LO]) * 0.5 * sy
+            let r = std.f32.sqrt(half * half + ks[o + K_R] * ks[o + K_R] * s * s)
+            let ball = vec(p.x, p.y + ks[o + K_LO] * sy + half, p.z)
+            let lod = if d < ks[o + K_NEAR] * far_k { 0u64 } else if d < ks[o + K_MID] * far_k { 1 } else { 2 }
+            if seen && n < room && e.sees(ball, r) {
+                let key = kind * 3 + lod
+                keys[n * 2] = key.to_u32(); keys[n * 2 + 1] = q.to_u32(); n += 1
+                count[key] += 1
+            }
+            if lit && ks[o + K_SHADOW] > 0.0 && n < room {
+                let w = ball.sub(light_c)
+                let along_l = w.dot(lf)
+                let off = w.dot(w) - along_l * along_l
+                if off < (light_r + r) * (light_r + r) {
+                    let key = KEYS + kind * 3 + std.num.max<u64>(lod, 1)
+                    keys[n * 2] = key.to_u32(); keys[n * 2 + 1] = q.to_u32(); n += 1
+                    count[key] += 1
+                }
+            }
+        }
+    } }
+    for i in 0..g.ndraw.to_u64() {
+        let w = g.draws[i]
+        let o = w.kind.to_u64() * COLS
+        let p = vec(w.m[3], w.m[7], w.m[11])
+        let r = 1.5 * std.f32.max(ks[o + K_R], std.f32.max(std.f32.abs(ks[o + K_LO]), ks[o + K_HI])) * std.f32.max(1.0, std.f32.abs(w.m[0]))
+        if w.bone > 0 { let b = (w.bone - 1).to_u64(); p = if b == 0 { g.hero.p } else if b <= APES * 17 { g.apes[b / 17 - 1].p } else { vec(KING_X, PLAZA_H + 1.0, KING_Z) }; p.y += 0.9; r = if b > APES * 17 { 4.0 } else { 1.6 } }
+        let d = p.distance(e.p)
+        if d > ks[o + K_FAR] * far_k * 1.3 { continue }
+        let lod = if d < ks[o + K_NEAR] * far_k { 0u64 } else if d < ks[o + K_MID] * far_k { 1 } else { 2 }
+        if w.kind == HERO { lod = 0 }
+        if n < room && e.sees(p, r) {
+            let key = w.kind.to_u64() * 3 + lod
+            keys[n * 2] = key.to_u32(); keys[n * 2 + 1] = LIVE | i.to_u32(); n += 1
+            count[key] += 1
+        }
+        if light_r > 0.0 && n < room && p.distance(light_c) < light_r + r && w.kind != BUTTERFLY {
+            let key = KEYS + w.kind.to_u64() * 3 + std.num.max<u64>(lod, 1)
+            keys[n * 2] = key.to_u32(); keys[n * 2 + 1] = LIVE | i.to_u32(); n += 1
+            count[key] += 1
+        }
+    }
+    // Counting sort.
+    let start: [u32; 498] = [0u32; 498]
+    let sum = 0u32
+    let tally = Tally { insts: 0, batches: 0, shadows: 0 }
+    let nb: u64 = 0
+    for k in 0..KEYS * 2 {
+        if k == KEYS { tally.batches = nb.to_u32(); tally.insts = sum }
+        start[k] = sum
+        if count[k] == 0 { continue }
+        let kk = (k % KEYS).to_u32()
+        batch[nb * 4] = kk / 3; batch[nb * 4 + 1] = kk % 3; batch[nb * 4 + 2] = sum; batch[nb * 4 + 3] = count[k]
+        nb += 1
+        sum += count[k]
+    }
+    tally.shadows = nb.to_u32() - tally.batches
+    for i in 0..n {
+        let key = keys[i * 2].to_u64()
+        let id = keys[i * 2 + 1]
+        let at = start[key].to_u64()
+        start[key] += 1
+        if at >= out.len { continue }
+        if id >= LIVE {
+            let w = g.draws[(id - LIVE).to_u64()]
+            out[at] = Inst2 { m: w.m, tint: w.tint, bone: w.bone, fade: 1.0, glow: w.glow }
+        } else {
+            let q = st[id.to_u64()]
+            let (sn, cn) = std.f32.sin_cos(q.yaw)
+            let far = ks[q.kind.to_u64() * COLS + K_FAR] * far_k
+            let d = q.p.distance(e.p)
+            out[at] = Inst2 { m: [cn * q.s, 0.0, sn * q.s, q.p.x, 0.0, q.s * q.sy, 0.0, q.p.y, -sn * q.s, 0.0, cn * q.s, q.p.z], tint: q.tint, bone: 0, fade: smooth(far, far * 0.86, d), glow: 0.0 }
+        }
+    }
+    tally
+}
+
+/// The living particles, the flames of all fires nearby and the mark on what will be hit.
+pub fn draw_dots(g: Game, e: Eye, st: [Inst], cs: [u32], mut out: [Dot]) -> u32 {
+    let n: u64 = 0
+    for i in 0..PARTS {
+        let q = g.parts[i]
+        if q.life <= 0.0 || n >= out.len { continue }
+        if !e.sees(q.p, q.size) { continue }
+        out[n] = Dot { p: q.p, size: q.size, color: q.color, kind: q.kind, age: 1.0 - q.life / q.full, turn: i.to_f32() * 2.4 + q.life * 2.0 }
+        n += 1
+    }
+    let ci = std.f32.clamp((e.p.x + HALF) / CELL, 3.0, 20.0).to_u64()
+    let cj = std.f32.clamp((e.p.z + HALF) / CELL, 3.0, 20.0).to_u64()
+    for j in cj - 3..cj + 4 { for c in j * CELLS + ci - 3..j * CELLS + ci + 4 { for i in cs[c].to_u64()..cs[c + 1].to_u64() {
+        let k = st[i].kind
+        if k != BRAZIER && k != TORCH && k != CAMPFIRE { continue }
+        let q = st[i]
+        let p = if k == BRAZIER { q.p.add(vec(0.0, 1.25 * q.s, 0.0)) } else if k == CAMPFIRE { q.p.add(vec(0.0, 0.25, 0.0)) } else { q.p.add(vec(std.f32.sin(q.yaw) * 0.25, 0.72 * q.s, std.f32.cos(q.yaw) * 0.25)) }
+        if !e.sees(p, 1.5) { continue }
+        let big = if k == TORCH { 0.62f32 } else { 1.0 }
+        for f in 0..5u32 {
+            if n >= out.len { break }
+            let a = std.f32.fract(g.time * 1.35 + f.to_f32() * 0.2 + q.p.x * 0.37)
+            let w = f.to_f32() * 2.4 + q.p.z
+            out[n] = Dot { p: p.add(vec(std.f32.sin(w + g.time * 3.0) * 0.1 * big, a * 0.95 * big, std.f32.cos(w) * 0.1 * big)), size: big * (0.62 - 0.35 * a), color: 0xffa030, kind: 9, age: a, turn: w }
+            n += 1
+        }
+    } } }
+    if g.aim_on != 0 && g.hero.nuts > 0 && g.phase == 1 && n < out.len { out[n] = Dot { p: g.aim, size: 1.0 + 0.1 * std.f32.sin(g.time * 8.0), color: 0xffffff, kind: 8, age: 0.0, turn: g.time }; n += 1 }
+    n.to_u32()
+}

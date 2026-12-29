@@ -1,0 +1,149 @@
+/// The explorer, the monkeys and the Coconut King: soft bodies on bones. The bones are listed in `rig.blood`.
+namespace game
+
+pub fn people_model(kind: u32, lod: u32) -> Model {
+    if kind == HERO { return person_hero(lod) }
+    if kind == MONKEY { return person_monkey(lod, false) }
+    if kind == KING { return person_monkey(lod, true) }
+    Model {}
+}
+priv const SKIN: u32 = 0xf0b184
+priv const SHIRT: u32 = 0xf5e6c4
+priv const VEST: u32 = 0xc4692b
+priv const SHORTS: u32 = 0x8a7145
+priv const BOOT: u32 = 0x7a4526
+priv const HAIR: u32 = 0x8a3b1c
+priv const SCARF: u32 = 0xe23b34
+
+priv fn person_hero(lod: u32) -> Model {
+    let m = Model {}
+    let b = hero_rig().bind
+    let l: Vec<Lump> = []
+    // Legs, boots, shorts.
+    for s in [0u64, 3] {
+        let x = b[7 + s].x
+        l.push(Lump { a: b[7 + s], b: b[8 + s], ra: 0.105, rb: 0.082, color: SHORTS, mat: CLOTH, bone: 7 + s.to_u32(), melt: 0.03 })
+        l.push(Lump { a: b[8 + s], b: vec(x, 0.2, 0.0), ra: 0.072, rb: 0.062, color: SKIN, mat: PLAIN, bone: 8 + s.to_u32(), melt: 0.02 })
+        l.push(Lump { a: vec(x, 0.27, 0.0), b: vec(x, 0.13, 0.0), ra: 0.088, rb: 0.085, color: BOOT, mat: PLAIN, bone: 8 + s.to_u32(), melt: 0.01 })
+        l.push(Lump { a: vec(x, 0.085, -0.02), b: vec(x * 1.1, 0.07, 0.13), ra: 0.088, rb: 0.08, color: BOOT, mat: PLAIN, bone: 9 + s.to_u32(), melt: 0.03 })
+    }
+    l.push(Lump { a: vec(-0.05, 0.8, 0.0), b: vec(0.05, 0.8, 0.0), ra: 0.14, rb: 0.14, color: SHORTS, mat: CLOTH, bone: 0, melt: 0.04 })
+    // Body: shirt with an open vest.
+    l.push(Lump { a: vec(0.0, 0.93, 0.0), b: vec(0.0, 1.14, 0.0), ra: 0.145, rb: 0.16, color: VEST, mat: CLOTH, bone: 1, melt: 0.04 })
+    l.push(Lump { a: vec(0.0, 0.92, 0.075), b: vec(0.0, 1.16, 0.085), ra: 0.085, rb: 0.085, color: SHIRT, mat: CLOTH, bone: 1, melt: 0.012 })
+    l.push(Lump { a: vec(-0.06, 1.23, 0.02), b: vec(0.06, 1.23, 0.02), ra: 0.085, rb: 0.085, color: SCARF, mat: CLOTH, bone: 1, melt: 0.02 })
+    // Arms: rolled sleeves and big hands.
+    for (s, side) in [(3u64, 1.0f32), (5, -1.0)] {
+        let bone = s.to_u32()
+        l.push(Lump { a: b[s], b: b[s].lerp(b[s + 1], 0.8), ra: 0.075, rb: 0.07, color: SHIRT, mat: CLOTH, bone, melt: 0.02 })
+        l.push(Lump { a: b[s + 1], b: vec(0.43 * side, 0.8, 0.03), ra: 0.055, rb: 0.048, color: SKIN, mat: PLAIN, bone: bone + 1, melt: 0.02 })
+        l.push(Lump { a: vec(0.445 * side, 0.755, 0.035), b: vec(0.455 * side, 0.7, 0.045), ra: 0.068, rb: 0.055, color: SKIN, mat: PLAIN, bone: bone + 1, melt: 0.02 })
+        l.push(Lump { a: vec(0.42 * side, 0.755, 0.07), b: vec(0.41 * side, 0.72, 0.1), ra: 0.03, rb: 0.024, color: SKIN, mat: PLAIN, bone: bone + 1, melt: 0.01 })
+    }
+    m.soft(l, if lod == 0 { 50u32 } else if lod == 1 { 30 } else { 16 })
+    // Head: made on its own, finer.
+    let f: Vec<Lump> = []
+    f.push(Lump { a: vec(0.0, 1.49, 0.0), b: vec(0.0, 1.41, 0.03), ra: 0.215, rb: 0.185, color: SKIN, mat: PLAIN, bone: 2, melt: 0.03 })
+    f.push(Lump { a: vec(0.0, 1.45, 0.21), b: vec(0.0, 1.435, 0.245), ra: 0.035, rb: 0.042, color: 0xe99a72, mat: PLAIN, bone: 2, melt: 0.02 })
+    for side in [1.0f32, -1.0] { f.push(Lump { a: vec(0.205 * side, 1.44, 0.0), b: vec(0.225 * side, 1.46, -0.01), ra: 0.045, rb: 0.04, color: 0xe99a72, mat: PLAIN, bone: 2, melt: 0.02 }) }
+    // Hair: a shaggy ring under the hat and a tail at the back.
+    for i in 0..9u32 { let a = 0.9 + i.to_f32() * 0.56; f.push(Lump { a: vec(std.f32.sin(a) * 0.17, 1.52, std.f32.cos(a) * 0.17 - 0.02), b: vec(std.f32.sin(a) * 0.215, 1.38 + 0.03 * (i % 2).to_f32(), std.f32.cos(a) * 0.2 - 0.03), ra: 0.07, rb: 0.03, color: HAIR, mat: FUR, bone: 2, melt: 0.02 }) }
+    f.push(Lump { a: vec(0.0, 1.42, -0.2), b: vec(0.0, 1.24, -0.27), ra: 0.075, rb: 0.03, color: HAIR, mat: FUR, bone: 2, melt: 0.03 })
+    m.soft(f, if lod == 0 { 30u32 } else if lod == 1 { 18 } else { 10 })
+    // Face.
+    if lod < 2 {
+        for side in [1.0f32, -1.0] {
+            m.add(ball(vec(0.082 * side, 1.485, 0.178), vec(0.046, 0.06, 0.03), 2), Paint { color: 0xffffff, mat: PLAIN, bone: 2, shade: 1.0 })
+            m.add(ball(vec(0.076 * side, 1.482, 0.203), vec(0.024, 0.034, 0.012), 1), Paint { color: 0x2a1a12, mat: GEM, bone: 2, shade: 1.0 })
+            m.put(ball(vec(0.0, 0.0, 0.0), vec(0.05, 0.014, 0.016), 1), at(0.085 * side, 1.568, 0.2).rotated_about(vec(0.0, 0.0, 1.0), -0.18 * side), Paint { color: HAIR, mat: FUR, bone: 2, shade: 1.0 })
+        }
+        m.add(hose([(-0.06, 1.385, 0.195, 0.004), (0.0, 1.362, 0.213, 0.013), (0.06, 1.39, 0.193, 0.004)], 6, 3), Paint { color: 0x8a2f22, mat: PLAIN, bone: 2, shade: 1.0 })
+    }
+    // The hat: wide bent brim, dented crown, a band with a feather.
+    let sides = if lod == 0 { 26u64 } else if lod == 1 { 16 } else { 9 }
+    let hat = turned([(0.0, 0.0), (0.2, 0.0), (0.3, -0.012), (0.4, 0.012), (0.405, 0.03), (0.3, 0.012), (0.21, 0.03), (0.2, 0.1), (0.185, 0.19), (0.13, 0.225), (0.0, 0.2)], sides)
+    for p in mut hat.positions { let rr = std.f32.sqrt(p.x * p.x + p.z * p.z); if rr > 0.25 { p = vec(p.x, p.y + (std.f32.abs(p.x) / rr - 0.62) * (rr - 0.25) * 0.75, p.z) } }
+    bloodshot.mesh_recompute_normals(mut hat)
+    m.put(hat, at(0.0, 1.565, -0.015).rotated_about(vec(1.0, 0.0, 0.0), -0.1), Paint { color: 0x9a6233, top: 0xc58b4e, fade: true, mat: CLOTH, bone: 13, shade: 0.7 })
+    m.put(turned([(0.2, 0.03), (0.215, 0.035), (0.211, 0.085), (0.196, 0.09)], sides), at(0.0, 1.565, -0.015).rotated_about(vec(1.0, 0.0, 0.0), -0.1), Paint { color: 0x5b2d18, mat: CLOTH, bone: 13 })
+    m.put(leaf(vec(0.0, 0.0, 0.0), 2.6, 1.0, 0.3, 0.09, 0.9, 4), at(0.2, 1.63, 0.0), Paint { color: 0x2fb7c9, top: 0x9af0e0, fade: true, mat: LEAF, bone: 13 })
+    // Belt, satchel with strap, scarf ends.
+    m.put(turned([(0.15, -0.03), (0.172, -0.026), (0.172, 0.026), (0.15, 0.03)], sides), at(0.0, 0.885, 0.0), Paint { color: 0x5b2d18, mat: PLAIN, bone: 0 })
+    if lod < 2 {
+        m.add(block(vec(0.0, 0.885, 0.172), vec(0.075, 0.062, 0.02), 0.008), Paint { color: 0xf2c33c, mat: GOLD, bone: 0 })
+        m.add(hose([(-0.13, 1.24, 0.03, 0.017), (0.02, 1.1, 0.185, 0.017), (0.16, 0.9, 0.09, 0.017), (0.2, 0.84, 0.0, 0.017)], 5, 3), Paint { color: 0x6b3f20, mat: PLAIN, bone: 1 })
+        m.add(hose([(-0.13, 1.24, -0.03, 0.017), (0.02, 1.1, -0.175, 0.017), (0.16, 0.9, -0.09, 0.017), (0.2, 0.84, 0.0, 0.017)], 5, 3), Paint { color: 0x6b3f20, mat: PLAIN, bone: 1 })
+        m.put(leaf(vec(0.0, 0.0, 0.0), 0.3, -0.9, 0.24, 0.12, 0.4, 3), at(0.05, 1.24, 0.1), Paint { color: SCARF, mat: LEAF, bone: 1 })
+        m.put(leaf(vec(0.0, 0.0, 0.0), -0.2, -1.0, 0.2, 0.11, 0.3, 3), at(0.02, 1.24, 0.1), Paint { color: 0xc42b2b, mat: LEAF, bone: 1 })
+    }
+    m.add(block(vec(0.235, 0.78, 0.0), vec(0.1, 0.2, 0.24), 0.03), Paint { color: 0x8d5a30, top: 0xb57b45, fade: true, mat: WOOD, bone: 0 })
+    m
+}
+
+/// A cheeky monkey, 1.05 m; the King is the same animal, huge and fat, with a crown and a coconut chain.
+priv fn person_monkey(lod: u32, king: bool) -> Model {
+    let m = Model {}
+    let rig = if king { king_rig() } else { monkey_rig() }
+    let b = rig.bind
+    let s: f32 = if king { 2.6 } else { 1.0 }
+    let fur: u32 = if king { 0x7d4a2c } else { 0x9a5a2e }
+    let dark: u32 = if king { 0x5e3420 } else { 0x7a4322 }
+    let face: u32 = 0xf6cf9c
+    let fat: f32 = if king { 1.5 } else { 1.0 }
+    let l: Vec<Lump> = []
+    l.push(Lump { a: b[0], b: b[1], ra: 0.125 * s * fat, rb: 0.115 * s * if king { 1.25f32 } else { 1.0 }, color: fur, bone: 0, melt: 0.05 * s })
+    l.push(Lump { a: b[1], b: b[1].add(vec(0.0, 0.06 * s, 0.0)), ra: 0.12 * s * if king { 1.2f32 } else { 1.0 }, rb: 0.09 * s, color: fur, bone: 1, melt: 0.05 * s })
+    l.push(Lump { a: b[0].add(vec(0.0, 0.03 * s, 0.05 * s * fat)), b: b[1].add(vec(0.0, 0.0, 0.05 * s)), ra: 0.095 * s * fat, rb: 0.075 * s, color: face, bone: 0, melt: 0.015 * s })
+    for i in [3u64, 5] {
+        l.push(Lump { a: b[i], b: b[i + 1], ra: 0.055 * s, rb: 0.046 * s, color: fur, bone: i.to_u32(), melt: 0.03 * s })
+        let hand = b[i + 1].add(b[i + 1].sub(b[i]).unit().mul(0.2 * s)).add(vec(0.0, 0.0, 0.02 * s))
+        l.push(Lump { a: b[i + 1], b: hand, ra: 0.044 * s, rb: 0.042 * s, color: dark, bone: i.to_u32() + 1, melt: 0.02 * s })
+        l.push(Lump { a: hand, b: hand.add(vec(0.0, -0.045 * s, 0.02 * s)), ra: 0.055 * s, rb: 0.045 * s, color: face, bone: i.to_u32() + 1, melt: 0.02 * s })
+    }
+    for i in [7u64, 9] {
+        l.push(Lump { a: b[i], b: b[i + 1], ra: 0.075 * s, rb: 0.055 * s, color: fur, bone: i.to_u32(), melt: 0.04 * s })
+        let foot = vec(b[i + 1].x, 0.045 * s, b[i + 1].z)
+        l.push(Lump { a: b[i + 1], b: foot, ra: 0.05 * s, rb: 0.045 * s, color: dark, bone: i.to_u32() + 1, melt: 0.02 * s })
+        l.push(Lump { a: foot, b: foot.add(vec(0.0, 0.0, 0.11 * s)), ra: 0.05 * s, rb: 0.045 * s, color: face, bone: i.to_u32() + 1, melt: 0.02 * s })
+    }
+    for i in 11..14u64 { l.push(Lump { a: b[i], b: b[i + 1], ra: 0.034 * s, rb: 0.031 * s, color: if i == 13 { dark } else { fur }, bone: i.to_u32(), melt: 0.01 * s }) }
+    l.push(Lump { a: b[14], b: b[14].add(vec(0.0, 0.1 * s, 0.06 * s)), ra: 0.031 * s, rb: 0.035 * s, color: dark, bone: 14, melt: 0.01 * s })
+    m.soft(l, if lod == 0 { 36u32 } else if lod == 1 { 28 } else { 16 })
+    // The head: big, with a heart-shaped face, a round muzzle and round ears.
+    let h = b[2]
+    let f: Vec<Lump> = []
+    f.push(Lump { a: h.add(vec(0.0, 0.13 * s, -0.01 * s)), b: h.add(vec(0.0, 0.16 * s, -0.01 * s)), ra: 0.175 * s, rb: 0.17 * s, color: fur, bone: 2, melt: 0.03 * s })
+    for side in [1.0f32, -1.0] {
+        f.push(Lump { a: h.add(vec(0.055 * side * s, 0.17 * s, 0.085 * s)), b: h.add(vec(0.05 * side * s, 0.13 * s, 0.095 * s)), ra: 0.088 * s, rb: 0.085 * s, color: face, bone: 2, melt: 0.012 * s })
+        f.push(Lump { a: b[if side > 0.0 { 15u64 } else { 16 }], b: b[if side > 0.0 { 15u64 } else { 16 }].add(vec(0.045 * side * s, 0.01 * s, -0.01 * s)), ra: 0.058 * s, rb: 0.072 * s, color: fur, bone: if side > 0.0 { 15u32 } else { 16 }, melt: 0.02 * s })
+        f.push(Lump { a: b[if side > 0.0 { 15u64 } else { 16 }].add(vec(0.045 * side * s, 0.01 * s, 0.045 * s)), b: b[if side > 0.0 { 15u64 } else { 16 }].add(vec(0.05 * side * s, 0.01 * s, 0.04 * s)), ra: 0.04 * s, rb: 0.038 * s, color: face, bone: if side > 0.0 { 15u32 } else { 16 }, melt: 0.01 * s })
+    }
+    f.push(Lump { a: h.add(vec(-0.03 * s, 0.055 * s, 0.135 * s)), b: h.add(vec(0.03 * s, 0.055 * s, 0.135 * s)), ra: 0.078 * s, rb: 0.078 * s, color: face, bone: 2, melt: 0.03 * s })
+    // A tuft of hair.
+    for i in 0..3u32 { let a = (i.to_f32() - 1.0) * 0.5; f.push(Lump { a: h.add(vec(a * 0.04 * s, 0.3 * s, 0.02 * s)), b: h.add(vec(a * 0.14 * s, 0.385 * s, 0.05 * s)), ra: 0.035 * s, rb: 0.012 * s, color: dark, bone: 2, melt: 0.02 * s }) }
+    m.soft(f, if lod == 0 { 32u32 } else if lod == 1 { 20 } else { 12 })
+    if lod < 2 {
+        for side in [1.0f32, -1.0] {
+            m.add(ball(h.add(vec(0.06 * side * s, 0.165 * s, 0.155 * s)), vec(0.042 * s, 0.056 * s, 0.026 * s), 2), Paint { color: 0xffffff, mat: PLAIN, bone: 2, shade: 1.0 })
+            m.add(ball(h.add(vec(0.053 * side * s, 0.16 * s, 0.178 * s)), vec(0.021 * s, 0.03 * s, 0.01 * s), 1), Paint { color: 0x2a1a12, mat: GEM, bone: 2, shade: 1.0 })
+            m.put(ball(vec(0.0, 0.0, 0.0), vec(0.045 * s, 0.013 * s, 0.016 * s), 1), at(h.x + 0.064 * side * s, h.y + 0.236 * s, h.z + 0.155 * s).rotated_about(vec(0.0, 0.0, 1.0), 0.22 * side), Paint { color: dark, mat: FUR, bone: 2, shade: 1.0 })
+            m.add(ball(h.add(vec(0.016 * side * s, 0.085 * s, 0.208 * s)), vec(0.009 * s, 0.007 * s, 0.006 * s), 1), Paint { color: 0x5b2d18, mat: PLAIN, bone: 2, shade: 1.0 })
+        }
+        m.add(hose([(-0.075 * s, h.y + 0.045 * s, h.z + 0.185 * s, 0.003 * s), (0.0, h.y + 0.018 * s, h.z + 0.215 * s, 0.01 * s), (0.075 * s, h.y + 0.05 * s, h.z + 0.183 * s, 0.003 * s)], 6, 3), Paint { color: 0x7a2a1c, mat: PLAIN, bone: 2, shade: 1.0 })
+    }
+    if king {
+        // A crown of gold, palm leaves and half a coconut, and a chain.
+        let y = h.y + 0.27 * s
+        m.put(turned([(0.125, 0.0), (0.145, 0.0), (0.155, 0.07), (0.13, 0.07), (0.125, 0.0)], 18), at_yaw(0.0, y, h.z, 0.0, s), Paint { color: 0xffc93c, mat: GOLD, bone: 2, shade: 0.9 })
+        for i in 0..8u32 {
+            let a = i.to_f32() * std.f32.TAU / 8.0
+            m.add(tube(vec(std.f32.sin(a) * 0.145 * s, y + 0.06 * s, h.z + std.f32.cos(a) * 0.145 * s), vec(std.f32.sin(a) * 0.165 * s, y + 0.15 * s, h.z + std.f32.cos(a) * 0.165 * s), 0.028 * s, 0.004 * s, 5), Paint { color: 0xffc93c, mat: GOLD, bone: 2, shade: 1.0 })
+            m.add(ball(vec(std.f32.sin(a) * 0.157 * s, y + 0.035 * s, h.z + std.f32.cos(a) * 0.157 * s), vec(0.016 * s, 0.02 * s, 0.016 * s), 1), Paint { color: if i % 2 == 0 { 0xe8283cu32 } else { 0x22b8c8 }, mat: GEM, bone: 2, shade: 1.0 })
+        }
+        for i in 0..11u32 {
+            let a = -1.9 + i.to_f32() * 0.38
+            m.add(ball(vec(std.f32.sin(a) * 0.17 * s, b[1].y + (0.03 - 0.1 * std.f32.cos(a * 0.8)) * s, b[1].z + std.f32.cos(a) * 0.19 * s), vec(0.033 * s, 0.033 * s, 0.033 * s), 1), Paint { color: if i % 2 == 0 { 0x6b4423u32 } else { 0xffc93c }, mat: if i % 2 == 0 { BARK } else { GOLD }, bone: 1 })
+        }
+    }
+    m
+}

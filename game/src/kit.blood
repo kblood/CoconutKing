@@ -1,0 +1,362 @@
+/// The modelling kit: what every model file builds with. Bloodshot makes the shapes, this paints and packs them.
+///
+/// A model function returns a `Model`. +Y is up, the front faces +Z, the origin is on the ground, metres.
+/// Colours are written 0xRRGGBB. Keep the triangle count low: the shader adds outlines, rim light and surface detail.
+namespace game
+
+/// One vertex as the renderer reads it (24 bytes).
+@derive(Copy) @repr(C)
+pub struct Vert {
+    pub p: bloodshot.V3
+    /// Normal as three signed bytes, then ambient light 0..127.
+    pub nrm: u32
+    /// Red, green, blue, material.
+    pub col: u32
+    /// Bone A, bone B, weight of A, sway in the wind.
+    pub skin: u32
+}
+
+pub struct Model { pub verts: Vec<Vert> = [], pub idx: Vec<u32> = [] }
+
+/// Materials. The shader gives each its own look.
+pub const PLAIN: u32 = 0
+/// Lit from both sides, light shines through, drawn two-sided.
+pub const LEAF: u32 = 1
+pub const BARK: u32 = 2
+/// Carved stone: grain, cracks, moss where it faces up.
+pub const STONE: u32 = 3
+/// Shiny metal that glitters.
+pub const GOLD: u32 = 4
+/// Shines by itself.
+pub const GLOW: u32 = 5
+/// Soft fur with a strong rim light.
+pub const FUR: u32 = 6
+pub const CLOTH: u32 = 7
+pub const WOOD: u32 = 8
+/// Clear gems and eyes: hard highlight.
+pub const GEM: u32 = 9
+
+/// How a shape is painted.
+@derive(Copy)
+pub struct Paint {
+    pub color: u32 = 0x808080
+    pub mat: u32 = 0
+    /// Colour at the top; the same as `color` when `fade` is false.
+    pub top: u32 = 0x808080
+    pub fade: bool = false
+    /// How much the top moves in the wind, 0..1 (the bottom of the shape never moves more than `sway_low`).
+    pub sway: f32 = 0.0
+    pub sway_low: f32 = 0.0
+    /// Ambient light at the bottom of the shape, 0..1.
+    pub shade: f32 = 0.75
+    pub bone: u32 = 0
+    /// Random light and dark per vertex, 0..1.
+    pub speckle: f32 = 0.0
+}
+pub fn paint(color: u32, mat: u32) -> Paint { Paint { color, mat } }
+pub fn paint2(low: u32, top: u32, mat: u32) -> Paint { Paint { color: low, top, mat, fade: true } }
+pub fn Paint.swaying(p: Paint, low: f32, top: f32) -> Paint { let q = p; q.sway_low = low; q.sway = top; q }
+pub fn Paint.shaded(p: Paint, shade: f32) -> Paint { let q = p; q.shade = shade; q }
+pub fn Paint.on(p: Paint, bone: u32) -> Paint { let q = p; q.bone = bone; q }
+pub fn Paint.speckled(p: Paint, amount: f32) -> Paint { let q = p; q.speckle = amount; q }
+
+pub fn vec(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+pub fn clamp01(x: f32) -> f32 { if x < 0.0 { 0.0 } else if x > 1.0 { 1.0 } else { x } }
+pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+pub fn smooth(lo: f32, hi: f32, x: f32) -> f32 { let t = clamp01((x - lo) / (hi - lo)); t * t * (3.0 - 2.0 * t) }
+
+/// Mixes two 0xRRGGBB colours.
+pub fn blend(a: u32, b: u32, t: f32) -> u32 {
+    let k = clamp01(t)
+    let r = mix(((a >> 16) & 255).to_f32(), ((b >> 16) & 255).to_f32(), k)
+    let g = mix(((a >> 8) & 255).to_f32(), ((b >> 8) & 255).to_f32(), k)
+    let c = mix((a & 255).to_f32(), (b & 255).to_f32(), k)
+    (r.to_u32() << 16) | (g.to_u32() << 8) | c.to_u32()
+}
+/// Makes a colour lighter (above 1) or darker.
+pub fn lighter(a: u32, k: f32) -> u32 {
+    (scale_byte((a >> 16) & 255, k) << 16) | (scale_byte((a >> 8) & 255, k) << 8) | scale_byte(a & 255, k)
+}
+priv fn scale_byte(v: u32, k: f32) -> u32 { let x = v.to_f32() * k; if x > 255.0 { 255 } else if x < 0.0 { 0 } else { x.to_u32() } }
+
+/// A small random generator. The same seed always gives the same numbers.
+@derive(Copy) @repr(C)
+pub struct Rng { pub s: u32 }
+pub fn rng(seed: u32) -> Rng { Rng { s: seed.wrapping_mul(747796405).wrapping_add(2891336453) } }
+pub fn Rng.next(mut r: Rng) -> u32 {
+    r.s = r.s.wrapping_mul(1664525).wrapping_add(1013904223)
+    let x = r.s
+    let y = (x ^ (x >> 15)).wrapping_mul(0x2c1b3c6d)
+    y ^ (y >> 12)
+}
+/// 0 up to 1.
+pub fn Rng.unit(mut r: Rng) -> f32 { (r.next() >> 8).to_f32() / 16777216.0 }
+pub fn Rng.range(mut r: Rng, lo: f32, hi: f32) -> f32 { lo + (hi - lo) * r.unit() }
+
+priv fn snorm(v: f32) -> u32 {
+    let c = if v > 1.0 { 1.0f32 } else if v < -1.0 { -1.0f32 } else { v }
+    let i = (c * 127.0 + if c < 0.0 { -0.5f32 } else { 0.5f32 }).to_i32()
+    (if i < 0 { i + 256 } else { i }).to_u32() & 255
+}
+pub fn pack_normal(n: bloodshot.V3, ao: f32) -> u32 {
+    snorm(n.x) | (snorm(n.y) << 8) | (snorm(n.z) << 16) | ((clamp01(ao) * 127.0).to_u32() << 24)
+}
+/// 0xRRGGBB and a material in the order the GPU reads them.
+pub fn pack_color(c: u32, mat: u32) -> u32 { ((c >> 16) & 255) | (c & 0xff00) | ((c & 255) << 16) | (mat << 24) }
+pub fn pack_skin(a: u32, b: u32, weight: f32, sway: f32) -> u32 {
+    a | (b << 8) | ((clamp01(weight) * 255.0).to_u32() << 16) | ((clamp01(sway) * 255.0).to_u32() << 24)
+}
+
+/// Paints a mesh and adds it to the model. The fade, shade and sway run from its lowest to its highest point.
+pub fn Model.add(mut m: Model, mesh: bloodshot.Mesh3D, p: Paint) {
+    let base = m.verts.len().to_u32()
+    let lo: f32 = 1.0e9
+    let hi: f32 = -1.0e9
+    for q in mesh.positions { if q.y < lo { lo = q.y }; if q.y > hi { hi = q.y } }
+    let span = if hi - lo > 0.0001 { hi - lo } else { 1.0f32 }
+    m.verts.reserve(mesh.positions.len())
+    m.idx.reserve(mesh.indices.len())
+    let dice = rng(base.wrapping_add(17))
+    for i in 0..mesh.positions.len() {
+        let q = mesh.positions[i]
+        let t = (q.y - lo) / span
+        let c = if p.fade { blend(p.color, p.top, t) } else { p.color }
+        if p.speckle > 0.0 { c = lighter(c, 1.0 + (dice.unit() - 0.5) * p.speckle) }
+        m.verts.push(Vert {
+            p: q
+            nrm: pack_normal(mesh.normals[i], mix(p.shade, 1.0, t))
+            col: pack_color(c, p.mat)
+            skin: pack_skin(p.bone, p.bone, 1.0, mix(p.sway_low, p.sway, t))
+        })
+    }
+    for i in mesh.indices { m.idx.push(base + i) }
+}
+/// Like `add`, moved, turned and scaled by `at` first.
+pub fn Model.put(mut m: Model, move mesh: bloodshot.Mesh3D, at: bloodshot.Transform3D, p: Paint) {
+    let x = mesh
+    bloodshot.mesh_transform(mut x, at)
+    m.add(x, p)
+}
+/// Joins another finished model in, moved by `at`.
+pub fn Model.join(mut m: Model, other: Model, at: bloodshot.Transform3D) {
+    let base = m.verts.len().to_u32()
+    for v in other.verts {
+        let w: Vert = v
+        w.p = at.point(v.p)
+        w.nrm = (pack_normal(at.vector(unpack_normal(v.nrm)).unit(), 0.0) & 0xffffff) | (v.nrm & 0xff000000)
+        m.verts.push(w)
+    }
+    for i in other.idx { m.idx.push(base + i) }
+}
+pub fn unpack_normal(n: u32) -> bloodshot.V3 {
+    vec(from_snorm(n & 255), from_snorm((n >> 8) & 255), from_snorm((n >> 16) & 255))
+}
+priv fn from_snorm(b: u32) -> f32 { let i = b.to_i32(); (if i > 127 { i - 256 } else { i }).to_f32() / 127.0 }
+
+// ---- placing ------------------------------------------------------------------------------------------------------
+pub fn at(x: f32, y: f32, z: f32) -> bloodshot.Transform3D { bloodshot.Transform3D.at(vec(x, y, z)) }
+/// At a place, turned `yaw` radians about the up axis (0 faces +Z) and scaled.
+pub fn at_yaw(x: f32, y: f32, z: f32, yaw: f32, scale: f32) -> bloodshot.Transform3D {
+    let (s, c) = std.f32.sin_cos(yaw)
+    bloodshot.Transform3D { x: vec(c * scale, 0.0, -s * scale), y: vec(0.0, scale, 0.0), z: vec(s * scale, 0.0, c * scale), origin: vec(x, y, z) }
+}
+
+// ---- shapes -------------------------------------------------------------------------------------------------------
+/// A stretched ball: centre and three radii. detail 1 = 80 triangles, 2 = 320.
+pub fn ball(c: bloodshot.V3, r: bloodshot.V3, detail: u32) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D.icosphere(1.0, detail)
+    bloodshot.mesh_transform(mut m, bloodshot.Transform3D { x: vec(r.x, 0.0, 0.0), y: vec(0.0, r.y, 0.0), z: vec(0.0, 0.0, r.z), origin: c })
+    m
+}
+/// A straight tube or cone.
+pub fn tube(a: bloodshot.V3, b: bloodshot.V3, r0: f32, r1: f32, sides: u64) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    m.push_tube(a, b, bloodshot.TubeOptions { r0, r1, segments: sides, cap: true })
+    m
+}
+/// A box with bevelled edges, by its centre and full size.
+pub fn block(c: bloodshot.V3, size: bloodshot.V3, bevel: f32) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D.slab_segs(size, bevel, 1)
+    bloodshot.mesh_transform(mut m, bloodshot.Transform3D.at(c))
+    m
+}
+/// A turned shape: (radius, height) points from the bottom up.
+pub fn turned(path: [(f32, f32)], sides: u64) -> bloodshot.Mesh3D {
+    let ps: Vec<bloodshot.Profile3D> = []
+    for (r, y) in path { ps.push(bloodshot.profile3d(r, y)) }
+    bloodshot.Mesh3D.lathe(ps, sides)
+}
+/// A smooth bent tube through points (x, y, z, radius): roots, trunks, lianas, tails, horns.
+pub fn hose(path: [(f32, f32, f32, f32)], sides: u64, steps: u64) -> bloodshot.Mesh3D {
+    let ks: Vec<bloodshot.Sweep3D> = []
+    for (x, y, z, r) in path { ks.push(bloodshot.section3d(vec(x, y, z), r, r)) }
+    let m = bloodshot.Mesh3D {}
+    m.sweep(ks, vec(1.0, 0.0, 0.1), sides, steps)
+    m
+}
+/// A rough stone: a ball pushed in and out by noise. `rough` 0.1 (pebble) to 0.5 (crag).
+pub fn boulder(r: bloodshot.V3, seed: u32, detail: u32, rough: f32) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D.icosphere(1.0, detail)
+    let n = bloodshot.Noise { seed }
+    for p in mut m.positions {
+        let cell = n.worley3(p.x * 1.3 + 5.0, p.y * 1.3, p.z * 1.3)
+        let k = 1.0 - rough * 0.5 + rough * (n.perlin3(p.x * 1.7, p.y * 1.7, p.z * 1.7).value + cell.f1.value * 0.7)
+        p = vec(p.x * k * r.x, p.y * k * r.y, p.z * k * r.z)
+    }
+    bloodshot.mesh_recompute_normals(mut m)
+    m
+}
+/// One leaf: a curved blade from `root`, going out along `yaw`, first rising by `lift` (radians), then drooping.
+/// `segs` pieces along the length (2 to 8); it has a fold down the middle. Paint it with LEAF.
+pub fn leaf(root: bloodshot.V3, yaw: f32, lift: f32, length: f32, width: f32, droop: f32, segs: u64) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let (sy, cy) = std.f32.sin_cos(yaw)
+    let side = vec(cy, 0.0, -sy)
+    let p = root
+    let a = lift
+    let step = length / segs.to_f32()
+    for i in 0..segs + 1 {
+        let t = i.to_f32() / segs.to_f32()
+        let w = width * 0.5 * (0.12 + 0.88 * std.f32.sin(std.f32.PI * std.f32.pow(t, 0.75))) * (1.0 - t * t * 0.55)
+        let (sa, ca) = std.f32.sin_cos(a)
+        let ahead = vec(sy * ca, sa, cy * ca)
+        let up = side.cross(ahead).mul(-1.0).unit()
+        let fold = up.mul(w * 0.35)
+        m.vertex(p.sub(side.mul(w)).add(fold), up.sub(side.mul(0.35)).unit(), 0.0, t)
+        m.vertex(p, up, 0.5, t)
+        m.vertex(p.add(side.mul(w)).add(fold), up.add(side.mul(0.35)).unit(), 1.0, t)
+        if i > 0 {
+            let b = (i - 1) * 3
+            m.triangle(b, b + 1, b + 4); m.triangle(b, b + 4, b + 3)
+            m.triangle(b + 1, b + 2, b + 5); m.triangle(b + 1, b + 5, b + 4)
+        }
+        p = p.add(ahead.mul(step))
+        a -= droop / segs.to_f32()
+    }
+    m
+}
+
+// ---- soft bodies --------------------------------------------------------------------------------------------------
+/// One lump of a soft body: a rounded cone from `a` (radius `ra`) to `b` (radius `rb`), painted and tied to a bone.
+/// `melt` is how softly it flows into its neighbours (0.02 crisp, 0.1 soft). `cut` removes instead of adding.
+@derive(Copy)
+pub struct Lump {
+    pub a: bloodshot.V3
+    pub b: bloodshot.V3
+    pub ra: f32
+    pub rb: f32
+    pub color: u32 = 0x808080
+    pub mat: u32 = 6
+    pub bone: u32 = 0
+    pub melt: f32 = 0.04
+    pub cut: bool = false
+}
+pub fn lump(a: bloodshot.V3, b: bloodshot.V3, ra: f32, rb: f32, color: u32, bone: u32) -> Lump { Lump { a, b, ra, rb, color, bone } }
+
+priv fn lump_d(l: Lump, p: bloodshot.V3) -> f32 {
+    let ab = l.b.sub(l.a)
+    let d2 = ab.dot(ab)
+    let t = if d2 > 1.0e-9 { clamp01(p.sub(l.a).dot(ab) / d2) } else { 0.0f32 }
+    p.distance(l.a.add(ab.mul(t))) - mix(l.ra, l.rb, t)
+}
+priv fn lumps_d(ls: [Lump], p: bloodshot.V3) -> f32 {
+    let d: f32 = 10.0
+    for l in ls {
+        let e = lump_d(l, p)
+        if l.cut { d = bloodshot.sdf_smax_quad(d, -e, l.melt) } else { d = bloodshot.sdf_smin_quad(d, e, l.melt) }
+    }
+    d
+}
+/// Melts the lumps together into one skin with about `cells` steps along the longest side (20 rough, 44 fine).
+/// Each vertex takes colour from the nearest lumps and follows the bones of the two nearest.
+pub fn Model.soft(mut m: Model, ls: [Lump], cells: u32) {
+    let lo = vec(1.0e9, 1.0e9, 1.0e9)
+    let hi = vec(-1.0e9, -1.0e9, -1.0e9)
+    for l in ls {
+        if !l.cut {
+            lo = lo.min(l.a.sub(vec(l.ra, l.ra, l.ra))).min(l.b.sub(vec(l.rb, l.rb, l.rb)))
+            hi = hi.max(l.a.add(vec(l.ra, l.ra, l.ra))).max(l.b.add(vec(l.rb, l.rb, l.rb)))
+        }
+    }
+    let size = hi.sub(lo)
+    let big = std.f32.max(size.x, std.f32.max(size.y, size.z))
+    let h = big / cells.to_f32()
+    lo = lo.sub(vec(h * 1.5, h * 1.5, h * 1.5))
+    let nx = (size.x / h).to_u32() + 4
+    let ny = (size.y / h).to_u32() + 4
+    let nz = (size.z / h).to_u32() + 4
+    hi = lo.add(vec(nx.to_f32() * h, ny.to_f32() * h, nz.to_f32() * h))
+    let values: Vec<f32> = []
+    values.reserve(((nx + 1) * (ny + 1) * (nz + 1)).to_u64())
+    for z in 0..nz + 1 { for y in 0..ny + 1 { for x in 0..nx + 1 {
+        values.push(lumps_d(ls, lo.add(vec(x.to_f32() * h, y.to_f32() * h, z.to_f32() * h))))
+    } } }
+    let mesh = try { bloodshot.sdf_mesh_samples(values, bloodshot.SdfGrid3D { min: lo, max: hi, nx, ny, nz })? } catch { _ => bloodshot.Mesh3D {} }
+    let (pos, idx) = weld_small(mesh, h * 0.45)
+    let base = m.verts.len().to_u32()
+    let e = h * 0.35
+    for p in pos {
+        let n = vec(
+            lumps_d(ls, vec(p.x + e, p.y, p.z)) - lumps_d(ls, vec(p.x - e, p.y, p.z)),
+            lumps_d(ls, vec(p.x, p.y + e, p.z)) - lumps_d(ls, vec(p.x, p.y - e, p.z)),
+            lumps_d(ls, vec(p.x, p.y, p.z + e)) - lumps_d(ls, vec(p.x, p.y, p.z - e)),
+        ).unit()
+        // Nearest lump paints; the nearest lump on another bone shares the weight.
+        let d0: f32 = 1.0e9
+        let first = 0u64
+        for i in 0..ls.len {
+            if ls[i].cut { continue }
+            let d = lump_d(ls[i], p)
+            if d < d0 { d0 = d; first = i }
+        }
+        let d1: f32 = 1.0e9
+        let second = first
+        for i in 0..ls.len {
+            if ls[i].cut || ls[i].bone == ls[first].bone { continue }
+            let d = lump_d(ls[i], p)
+            if d < d1 { d1 = d; second = i }
+        }
+        let share = clamp01(0.5 + 0.5 * (d1 - d0) / (ls[first].melt * 1.2 + 0.015))
+        let hole = lumps_d(ls, p.add(n.mul(h * 2.2)))
+        m.verts.push(Vert {
+            p
+            nrm: pack_normal(n, 0.45 + 0.55 * clamp01(hole / (h * 2.2)))
+            col: pack_color(ls[first].color, ls[first].mat)
+            skin: pack_skin(ls[first].bone, ls[second].bone, share, 0.0)
+        })
+    }
+    for i in idx { m.idx.push(base + i) }
+}
+priv fn root_of(map: [u32], i: u32) -> u32 { let j = i; while map[j.to_u64()] != j { j = map[j.to_u64()] }; j }
+/// Marching cubes leaves slivers: this pulls vertices closer than `eps` together and drops the flat triangles.
+priv fn weld_small(m: bloodshot.Mesh3D, eps: f32) -> (Vec<bloodshot.V3>, Vec<u32>) {
+    let map: Vec<u32> = []
+    for i in 0..m.positions.len() { map.push(i.to_u32()) }
+    let pos: Vec<bloodshot.V3> = []
+    for p in m.positions { pos.push(p) }
+    for t in 0..m.indices.len() / 3 {
+        for k in 0..3u64 {
+            let a = root_of(map, m.indices[t * 3 + k])
+            let b = root_of(map, m.indices[t * 3 + (k + 1) % 3])
+            if a != b && pos[a.to_u64()].distance(pos[b.to_u64()]) < eps {
+                pos[a.to_u64()] = pos[a.to_u64()].lerp(pos[b.to_u64()], 0.5)
+                map[b.to_u64()] = a
+            }
+        }
+    }
+    let out: Vec<bloodshot.V3> = []
+    let renum: Vec<u32> = []
+    for i in 0..pos.len() {
+        if map[i] == i.to_u32() { renum.push(out.len().to_u32()); out.push(pos[i]) } else { renum.push(0) }
+    }
+    let idx: Vec<u32> = []
+    for t in 0..m.indices.len() / 3 {
+        let a = root_of(map, m.indices[t * 3])
+        let b = root_of(map, m.indices[t * 3 + 1])
+        let c = root_of(map, m.indices[t * 3 + 2])
+        if a != b && b != c && a != c {
+            idx.push(renum[a.to_u64()]); idx.push(renum[b.to_u64()]); idx.push(renum[c.to_u64()])
+        }
+    }
+    (move out, move idx)
+}

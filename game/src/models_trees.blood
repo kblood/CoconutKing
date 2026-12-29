@@ -1,0 +1,323 @@
+/// Trees. Example of the shape every model file has: one dispatcher, one function per model.
+namespace game
+
+pub fn trees_model(kind: u32, lod: u32) -> Model {
+    if kind == PALM { return tree_palm(lod) }
+    if kind == GIANT { return tree_giant(lod) }
+    if kind == BROADLEAF { return tree_broadleaf(lod) }
+    if kind == BANANA_TREE { return tree_banana(lod) }
+    if kind == BAMBOO { return tree_bamboo(lod) }
+    if kind == FALLEN_LOG { return tree_log(lod) }
+    if kind == STUMP { return tree_stump(lod) }
+    if kind == PALM_BENT { return tree_palm_bent(lod) }
+    if kind == FIG { return tree_fig(lod) }
+    Model {}
+}
+
+/// A tube that bends through points. `hint` is a direction the sweep turns around: it must not run along the tube.
+priv fn tree_hose(path: [(f32, f32, f32, f32)], sides: u64, steps: u64, hint: bloodshot.V3) -> bloodshot.Mesh3D {
+    let ks: Vec<bloodshot.Sweep3D> = []
+    for (x, y, z, r) in path { ks.push(bloodshot.section3d(vec(x, y, z), r, r)) }
+    let m = bloodshot.Mesh3D {}
+    m.sweep(ks, hint, sides, steps)
+    m
+}
+/// A lumpy leafy puff: a rough ball centred on `c` with radii `r`.
+priv fn tree_puff(c: bloodshot.V3, r: bloodshot.V3, seed: u32, detail: u32) -> bloodshot.Mesh3D {
+    let m = boulder(r, seed, detail, 0.16)
+    bloodshot.mesh_transform(mut m, bloodshot.Transform3D.at(c))
+    m
+}
+
+/// A coconut palm, about 9 m: a leaning ringed trunk, a crown of drooping fronds, coconuts under it.
+priv fn tree_palm(lod: u32) -> Model {
+    let m = Model {}
+    let sides = if lod == 0 { 9u64 } else if lod == 1 { 6 } else { 4 }
+    let steps = if lod == 0 { 4u64 } else if lod == 1 { 2 } else { 1 }
+    m.add(hose([(0.0, -0.3, 0.0, 0.34), (0.1, 1.2, 0.0, 0.2), (0.5, 4.5, 0.1, 0.16), (1.2, 8.0, 0.2, 0.13)], sides, steps), paint2(0x7a5a3c, 0xa88a60, BARK).swaying(0.0, 0.25).shaded(0.6))
+    let n = if lod == 0 { 20u32 } else if lod == 1 { 13 } else { 8 }
+    for i in 0..n {
+        let yaw = i.to_f32() * 2.399
+        let rl = rng(11 + i)
+        let lift = rl.range(0.15, 0.95)
+        let rn = rng(41 + i)
+        let len = rn.range(3.0, 3.9)
+        let wd = if lod == 2 { 1.5 } else if lod == 0 { 1.35 } else { 1.15 }
+        m.add(leaf(vec(1.2, 8.0, 0.2), yaw, lift, len, wd, 2.1, if lod == 0 { 6 } else if lod == 1 { 2 } else { 3 }), paint2(0x2f8f3a, 0x8fd14f, LEAF).swaying(0.55, 0.3).shaded(0.6))
+    }
+    if lod < 2 { for i in 0..6u32 {
+        let a = i.to_f32() * 1.3
+        m.add(ball(vec(1.2 + std.f32.sin(a) * 0.3, 7.7, 0.2 + std.f32.cos(a) * 0.3), vec(0.26, 0.28, 0.26), 1), paint(0x6b4423, BARK).swaying(0.25, 0.25))
+    } }
+    m
+}
+
+/// The jungle giant, 22 m: a thick trunk on tall buttress roots, a few branches, an umbrella crown of leafy puffs and lianas.
+priv fn tree_giant(lod: u32) -> Model {
+    let m = Model {}
+    let wood = paint2(0x4a3020, 0x8e6a3e, BARK).shaded(0.55)
+    if lod == 2 {
+        // Far away: a lathe trunk, four buttresses, three crown puffs.
+        m.add(turned([(1.5, 0.0), (1.05, 8.0), (0.6, 22.0)], 3u64), wood)
+        for k in 0..3u32 {
+            let a = k.to_f32() * 1.571 + 0.3
+            let (s, c) = std.f32.sin_cos(a)
+            m.add(tree_hose([(1.0 * c, 4.4, 1.0 * s, 0.55), (2.3 * c, 0.6, 2.3 * s, 0.3), (3.1 * c, 0.03, 3.1 * s, 0.13)], 4u64, 1, vec(-s, 0.0, c)), wood)
+        }
+        let crown = paint2(0x1d6b2c, 0x8ee04e, LEAF).shaded(0.5).swaying(0.3, 0.6)
+        for i in 0..3u32 {
+            let a = i.to_f32() * 2.094 + 0.4
+            let (s, c) = std.f32.sin_cos(a)
+            m.add(tree_puff(vec(3.2 * c, 19.6, 3.2 * s), vec(4.6, 2.6, 4.6), 110 + i, 0), crown)
+        }
+        return m
+    }
+    let sides = if lod == 0 { 10u64 } else { 5 }
+    let hs = if lod == 0 { 6u64 } else { 4 }
+    let pd = if lod == 0 { 1u32 } else { 0 }
+    m.add(turned([(1.6, 0.0), (1.15, 0.8), (1.05, 6.0), (0.92, 12.0), (0.78, 17.0), (0.66, 20.5), (0.5, 22.0)], sides), wood)
+    // Six buttresses, each a tall fin of wood that rises 4.4 m up the trunk and spreads 3 m across the ground.
+    let nb = if lod == 0 { 6u32 } else { 5 }
+    for k in 0..nb {
+        let a = k.to_f32() * (std.f32.TAU / nb.to_f32()) + 0.3
+        let (s, c) = std.f32.sin_cos(a)
+        m.add(tree_hose([(0.95 * c, 4.4, 0.95 * s, 0.6), (1.5 * c, 2.0, 1.5 * s, 0.46), (2.3 * c, 0.6, 2.3 * s, 0.3), (3.1 * c, 0.03, 3.1 * s, 0.13)], hs, 2, vec(-s, 0.0, c)), wood)
+    }
+    let nbr = if lod == 0 { 3u32 } else { 2 }
+    for k in 0..nbr {
+        let a = 0.5 + k.to_f32() * 2.1
+        let (s, c) = std.f32.sin_cos(a)
+        m.add(tree_hose([(0.6 * c, 13.8, 0.6 * s, 0.65), (2.5 * c, 15.8, 2.5 * s, 0.42), (4.5 * c, 17.4, 4.5 * s, 0.26), (6.2 * c, 18.8, 6.2 * s, 0.13)], hs, 2, vec(-s, 0.0, c)), wood)
+    }
+    let crown = paint2(0x1d6b2c, 0x8ee04e, LEAF).shaded(0.5).swaying(0.3, 0.6)
+    let ring = if lod == 0 { 7u32 } else { 6 }
+    m.add(tree_puff(vec(0.0, 20.6, 0.0), vec(3.6, 2.2, 3.6), 101, pd), crown)
+    for i in 0..ring {
+        let a = i.to_f32() * (std.f32.TAU / ring.to_f32()) + 0.4
+        let (s, c) = std.f32.sin_cos(a)
+        let y = 18.9 + (i % 2).to_f32() * 0.7
+        m.add(tree_puff(vec(5.0 * c, y, 5.0 * s), vec(3.4, 2.0, 3.4), 110 + i, pd), crown)
+    }
+    // Lianas hang from the crown edge and the branches, thick enough to read from the ground.
+    if lod == 0 { for k in 0..6u32 {
+        let a = k.to_f32() * 1.047 + 0.2
+        let (s, c) = std.f32.sin_cos(a)
+        m.add(tree_hose([(6.2 * c, 17.2, 6.2 * s, 0.13), (6.8 * c, 12.0, 6.8 * s + 0.3, 0.11), (7.2 * c + 0.4, 6.0, 7.2 * s, 0.09)], 5u64, 1, vec(1.0, 0.0, 0.0)), paint(0x4f9a2e, PLAIN))
+    } }
+    if lod == 0 { for k in 0..3u32 {
+        let a = 0.5 + k.to_f32() * 2.1
+        let (s, c) = std.f32.sin_cos(a)
+        m.add(tree_hose([(4.5 * c, 17.4, 4.5 * s, 0.12), (4.8 * c + 0.2, 13.0, 4.8 * s, 0.1), (5.0 * c, 9.5, 5.0 * s + 0.2, 0.07)], 5u64, 1, vec(1.0, 0.0, 0.0)), paint(0x4f9a2e, PLAIN))
+    } }
+    m
+}
+
+/// A round cartoon tree, 9 m: forked trunk, puffy crown lumps, single leaves sticking out.
+priv fn tree_broadleaf(lod: u32) -> Model {
+    let m = Model {}
+    let sides = if lod == 0 { 9u64 } else if lod == 1 { 6 } else { 4 }
+    let st = if lod == 2 { 1u64 } else { 2 }
+    let pd = if lod == 0 { 1u32 } else { 0 }
+    let wood = paint2(0x5a3d22, 0x94693a, BARK).shaded(0.55)
+    m.add(tree_hose([(0.0, 0.0, 0.0, 0.5), (0.0, 2.0, 0.0, 0.4), (0.0, 3.8, 0.0, 0.32)], sides, st, vec(1.0, 0.0, 0.0)), wood)
+    m.add(tree_hose([(0.0, 3.6, 0.0, 0.3), (-0.9, 5.2, 0.2, 0.24), (-1.6, 6.6, 0.3, 0.16)], sides, st, vec(0.0, 0.0, 1.0)), wood)
+    m.add(tree_hose([(0.0, 3.6, 0.0, 0.3), (1.0, 5.0, -0.2, 0.24), (1.8, 6.3, -0.3, 0.16)], sides, st, vec(0.0, 0.0, 1.0)), wood)
+    let crown = paint2(0x1f7a2e, 0x9be05a, LEAF).shaded(0.5).swaying(0.3, 0.5)
+    let lumps: [(f32, f32, f32, f32, f32)] = [(0.0, 7.6, 0.0, 2.6, 1.9), (-2.1, 6.8, 0.5, 2.0, 1.7), (2.2, 7.0, -0.3, 2.0, 1.7), (0.5, 6.4, 2.0, 1.9, 1.5), (-0.6, 8.5, -1.2, 1.8, 1.4)]
+    let nl = if lod == 2 { 4 } else { lumps.len }
+    for i in 0..nl {
+        let (x, y, z, rx, ry) = lumps[i]
+        m.add(tree_puff(vec(x, y, z), vec(rx, ry, rx), 201 + i.to_u32(), pd), crown)
+    }
+    if lod < 2 {
+        let yaws: [f32] = [0.8, 2.4, 3.8, 5.4]
+        for yaw in yaws {
+            m.add(leaf(vec(std.f32.sin(yaw) * 2.9, 7.2, std.f32.cos(yaw) * 2.9), yaw, 0.6, 2.4, 1.1, 0.9, 3), paint2(0x2a9a3a, 0x9be05a, LEAF).shaded(0.6))
+        }
+    }
+    m
+}
+
+/// A banana plant, 4.5 m: a soft green stem, huge arching leaves, one hanging bunch with a red bud.
+priv fn tree_banana(lod: u32) -> Model {
+    let m = Model {}
+    let sides = if lod == 0 { 7u64 } else if lod == 1 { 5 } else { 4 }
+    let nl = if lod == 0 { 8u32 } else if lod == 1 { 6 } else { 3 }
+    let segs = if lod == 0 { 6u64 } else if lod == 1 { 4 } else { 2 }
+    m.add(tree_hose([(0.0, 0.0, 0.0, 0.2), (0.05, 1.6, 0.02, 0.15), (0.15, 3.2, 0.05, 0.12), (0.2, 4.0, 0.05, 0.1)], sides, 1, vec(1.0, 0.0, 0.0)), paint2(0x6cae3a, 0xa6d85a, PLAIN).shaded(0.6))
+    for i in 0..nl {
+        let yaw = i.to_f32() * (std.f32.TAU / nl.to_f32()) + 0.2
+        m.add(leaf(vec(0.2, 4.0, 0.05), yaw, 0.35, 2.6, 1.25, 2.4, segs), paint2(0x2e9a36, 0x9ee05a, LEAF).swaying(0.3, 0.5).shaded(0.6))
+    }
+    // The bunch hangs from the crown on a short stalk.
+    m.add(tree_hose([(0.25, 3.9, 0.1, 0.06), (0.4, 3.3, 0.3, 0.06), (0.45, 2.95, 0.42, 0.06)], 4u64, 1, vec(1.0, 0.0, 0.0)), paint(0x6a8a2a, BARK))
+    let nf = if lod == 2 { 3u32 } else { 6 }
+    for i in 0..nf {
+        let a = i.to_f32() * (std.f32.TAU / nf.to_f32())
+        let (s, c) = std.f32.sin_cos(a)
+        m.add(tree_hose([(0.45 + 0.05 * c, 2.92, 0.42 + 0.05 * s, 0.07), (0.45 + 0.17 * c, 2.6, 0.42 + 0.17 * s, 0.09), (0.45 + 0.24 * c, 2.42, 0.42 + 0.24 * s, 0.06)], 4u64, 1, vec(-s, 0.0, c)), paint2(0x9ccd2e, 0xf2e04a, PLAIN).shaded(0.6))
+    }
+    if lod < 2 { m.add(ball(vec(0.45, 2.3, 0.42), vec(0.1, 0.13, 0.1), 1), paint(0xb8222e, PLAIN)) }
+    m
+}
+
+/// A clump of 8 to 12 bamboo stems, 7 m: ring joints, small pointed leaves, slightly spreading.
+priv fn tree_bamboo(lod: u32) -> Model {
+    let m = Model {}
+    let n = if lod == 0 { 11u32 } else if lod == 1 { 9 } else { 8 }
+    let sides = if lod == 0 { 6u64 } else { 4 }
+    let joints = if lod == 0 { 6u32 } else if lod == 1 { 2 } else { 0 }
+    let ls = if lod == 2 { 1u64 } else { 2 }
+    let lc = if lod == 0 { 3u32 } else if lod == 1 { 2 } else { 1 }
+    let stem = paint2(0x4f9a2e, 0xb6e05a, PLAIN).shaded(0.6)
+    for i in 0..n {
+        let a = i.to_f32() * 2.399
+        let rd = rng(300 + i)
+        let d = if i % 3 == 0 { 0.0f32 } else { rd.range(0.15, 0.7) }
+        let bx = d * std.f32.cos(a)
+        let bz = d * std.f32.sin(a)
+        let rh = rng(400 + i)
+        let h = rh.range(6.2, 7.0)
+        let tx = bx + std.f32.cos(a) * 0.35
+        let tz = bz + std.f32.sin(a) * 0.35
+        let mx = (bx + tx) * 0.5
+        let mz = (bz + tz) * 0.5
+        if lod == 2 {
+            m.add(tree_hose([(bx, 0.0, bz, 0.07), (tx, h, tz, 0.035)], 3u64, 1, vec(1.0, 0.0, 0.0)), stem)
+        } else {
+            m.add(tree_hose([(bx, 0.0, bz, 0.07), (mx, h * 0.5, mz, 0.06), (tx, h, tz, 0.035)], sides, 1, vec(1.0, 0.0, 0.0)), stem)
+        }
+        for j in 1..joints + 1 {
+            let hy = j.to_f32() * 1.05
+            let t = hy / h
+            let x = bx + (tx - bx) * t
+            let z = bz + (tz - bz) * t
+            m.add(tube(vec(x, hy - 0.02, z), vec(x, hy + 0.03, z), 0.1, 0.1, sides), paint(0x2f6a1c, PLAIN))
+        }
+        for k in 0..lc {
+            let t0 = 0.7 + k.to_f32() * 0.1
+            let root = vec(bx + (tx - bx) * t0, h * t0, bz + (tz - bz) * t0)
+            let lw = if lod == 2 { 0.6 } else { 0.36 }
+            m.add(leaf(root, a + 1.0 + k.to_f32() * 1.4, 0.3, 1.1, lw, 0.7, ls), paint2(0x2e8a2e, 0x9bd84e, LEAF).shaded(0.6))
+        }
+    }
+    m
+}
+
+/// A mossy hollow log lying along X, 5 m long, with a broken end and two shelf fungi.
+priv fn tree_log(lod: u32) -> Model {
+    let m = Model {}
+    // Built along Y, then turned so the length runs along X and the log lies on the ground.
+    let lay = bloodshot.Transform3D { x: vec(0.0, -1.0, 0.0), y: vec(1.0, 0.0, 0.0), z: vec(0.0, 0.0, 1.0), origin: vec(0.0, 0.5, 0.0) }
+    let bark = paint2(0x6b4a2a, 0x9a7048, BARK).shaded(0.6)
+    let moss = paint2(0x3a7a26, 0x7cc048, PLAIN)
+    let shelf_col = paint2(0xd8752c, 0xf2b05a, PLAIN)
+    if lod == 2 {
+        // Far away: a plain log, one moss strip, one shelf fungus.
+        m.put(turned([(0.0, -2.5), (0.5, -2.5), (0.5, 2.5), (0.0, 2.5)], 4u64), lay, bark)
+        m.add(tree_puff(vec(0.0, 0.98, 0.0), vec(1.8, 0.22, 0.5), 500, 0), moss)
+        let shelf = bloodshot.Transform3D { x: vec(1.0, 0.0, 0.0), y: vec(0.0, 0.0, 1.0), z: vec(0.0, -1.0, 0.0), origin: vec(0.7, 0.5, 0.4) }
+        m.put(turned([(0.0, 0.0), (0.28, 0.0), (0.31, 0.04), (0.26, 0.1), (0.14, 0.16), (0.0, 0.16)], 4u64), shelf, shelf_col)
+        return m
+    }
+    let sides = if lod == 0 { 10u64 } else { 7 }
+    let pd = if lod == 0 { 1u32 } else { 0 }
+    m.put(turned([(0.0, -2.5), (0.5, -2.5), (0.5, 2.1), (0.42, 2.3), (0.3, 2.5), (0.0, 2.5)], sides), lay, bark)
+    m.put(turned([(0.0, 2.3), (0.3, 2.3), (0.3, 2.52), (0.0, 2.52)], sides), lay, paint(0x2b1a0e, BARK))
+    let xs: [f32] = [-1.6, 0.0, 1.4]
+    for i in 0..xs.len {
+        m.add(tree_puff(vec(xs[i], 0.98, 0.0), vec(0.95, 0.22, 0.45), 500 + i.to_u32(), pd), moss)
+    }
+    // Shelf fungi: flat brackets with a tiered rim, sticking out of the log's front.
+    let shelf = bloodshot.Transform3D { x: vec(1.0, 0.0, 0.0), y: vec(0.0, 0.0, 1.0), z: vec(0.0, -1.0, 0.0), origin: vec(0.7, 0.5, 0.4) }
+    m.put(turned([(0.0, 0.0), (0.28, 0.0), (0.31, 0.04), (0.26, 0.1), (0.14, 0.16), (0.0, 0.16)], 8u64), shelf, shelf_col)
+    let shelf2 = bloodshot.Transform3D { x: vec(1.0, 0.0, 0.0), y: vec(0.0, 0.0, 1.0), z: vec(0.0, -1.0, 0.0), origin: vec(-1.1, 0.62, 0.38) }
+    m.put(turned([(0.0, 0.0), (0.2, 0.0), (0.22, 0.05), (0.16, 0.12), (0.0, 0.12)], 7u64), shelf2, shelf_col)
+    m
+}
+
+/// A cut stump, 0.9 m: a flared trunk, roots gripping the ground, a light cut top with rings.
+priv fn tree_stump(lod: u32) -> Model {
+    let m = Model {}
+    let sides = if lod == 0 { 12u64 } else if lod == 1 { 8 } else { 5 }
+    let hs = if lod == 0 { 4u64 } else { 3 }
+    let bark = paint2(0x5a3d22, 0x8a6036, BARK).shaded(0.55)
+    if lod == 2 {
+        m.add(turned([(0.78, 0.0), (0.6, 0.8), (0.52, 0.9)], sides), bark)
+        for k in 0..3u32 {
+            let a = 0.6 + k.to_f32() * 2.09
+            let (s, c) = std.f32.sin_cos(a)
+            m.add(tree_hose([(0.6 * c, 0.1, 0.6 * s, 0.2), (1.2 * c, 0.0, 1.2 * s, 0.05)], hs, 1, vec(0.0, 1.0, 0.0)), bark)
+        }
+        m.add(turned([(0.0, 0.9), (0.52, 0.9)], sides), paint2(0xd9a866, 0xf2cc8a, WOOD))
+        return m
+    }
+    m.add(turned([(0.78, 0.0), (0.72, 0.1), (0.6, 0.35), (0.57, 0.8), (0.6, 0.9), (0.0, 0.9)], sides), bark)
+    for k in 0..4u32 {
+        let a = 0.6 + k.to_f32() * 1.57
+        let (s, c) = std.f32.sin_cos(a)
+        m.add(tree_hose([(0.5 * c, 0.15, 0.5 * s, 0.2), (0.85 * c, 0.07, 0.85 * s, 0.13), (1.2 * c, 0.0, 1.2 * s, 0.05)], hs, 1, vec(0.0, 1.0, 0.0)), bark)
+    }
+    m.add(turned([(0.0, 0.89), (0.52, 0.89), (0.54, 0.91), (0.0, 0.92)], sides), paint2(0xd9a866, 0xf2cc8a, WOOD))
+    m.add(turned([(0.2, 0.915), (0.24, 0.915), (0.24, 0.925), (0.2, 0.925)], sides), paint(0xa0703a, WOOD))
+    m.add(turned([(0.36, 0.915), (0.4, 0.915), (0.4, 0.925), (0.36, 0.925)], sides), paint(0xa0703a, WOOD))
+    m
+}
+
+/// A beach palm that leans far out along +X: the trunk runs nearly flat, then turns up; the crown is 4 m out and 4.5 m up.
+priv fn tree_palm_bent(lod: u32) -> Model {
+    let m = Model {}
+    let sides = if lod == 0 { 9u64 } else if lod == 1 { 6 } else { 4 }
+    let steps = if lod == 0 { 4u64 } else if lod == 1 { 2 } else { 1 }
+    m.add(tree_hose([(0.0, 0.32, 0.0, 0.3), (1.2, 0.5, 0.0, 0.25), (2.4, 0.9, 0.0, 0.21), (3.2, 2.0, 0.0, 0.18), (3.75, 3.3, 0.0, 0.16), (4.0, 4.3, 0.0, 0.15)], sides, steps, vec(0.0, 0.0, 1.0)), paint2(0x7a5a3c, 0xa88a60, BARK).swaying(0.0, 0.25).shaded(0.6))
+    let n = if lod == 0 { 14u32 } else if lod == 1 { 10 } else { 7 }
+    for i in 0..n {
+        let yaw = i.to_f32() * (std.f32.TAU / n.to_f32()) + 0.3
+        let rl = rng(60 + i)
+        let lift = rl.range(0.3, 0.8)
+        let rn = rng(80 + i)
+        let len = rn.range(2.8, 3.4)
+        let wd = if lod == 2 { 1.5 } else if lod == 0 { 1.4 } else { 1.2 }
+        m.add(leaf(vec(4.0, 4.35, 0.0), yaw, lift, len, wd, 2.0, if lod == 0 { 5 } else { 3 }), paint2(0x2f8f3a, 0x8fd14f, LEAF).swaying(0.55, 0.3).shaded(0.6))
+    }
+    if lod < 2 {
+        m.add(ball(vec(3.85, 4.1, 0.2), vec(0.22, 0.24, 0.22), 1), paint(0x6b4423, BARK))
+        m.add(ball(vec(4.15, 4.05, -0.18), vec(0.22, 0.24, 0.22), 1), paint(0x6b4423, BARK))
+        m.add(ball(vec(4.0, 4.0, 0.0), vec(0.22, 0.24, 0.22), 1), paint(0x6b4423, BARK))
+    }
+    m
+}
+
+/// A strangler fig, 13 m: a trunk of twisting hoses with gaps between them, a wide crown and hanging air roots.
+priv fn tree_fig(lod: u32) -> Model {
+    let m = Model {}
+    let sides = if lod == 0 { 7u64 } else if lod == 1 { 5 } else { 3 }
+    let steps = if lod == 0 { 2u64 } else { 1 }
+    let pd = if lod == 0 { 1u32 } else { 0 }
+    let nh = if lod == 2 { 3u32 } else { 6 }
+    let trunk = paint2(0x5a4a2a, 0x8c7448, BARK).shaded(0.55)
+    for k in 0..nh {
+        let a = k.to_f32() * (std.f32.TAU / nh.to_f32())
+        let (s0, c0) = std.f32.sin_cos(a)
+        let (s1, c1) = std.f32.sin_cos(a + 0.7)
+        let (s2, c2) = std.f32.sin_cos(a + 1.4)
+        let (s3, c3) = std.f32.sin_cos(a + 2.1)
+        m.add(tree_hose([(1.2 * c0, 0.0, 1.2 * s0, 0.3), (0.9 * c1, 3.5, 0.9 * s1, 0.26), (0.85 * c2, 7.0, 0.85 * s2, 0.24), (0.75 * c3, 10.0, 0.75 * s3, 0.22), (0.55 * c3, 12.0, 0.55 * s3, 0.2)], sides, steps, vec(1.0, 0.0, 0.0)), trunk)
+    }
+    let crown = paint2(0x1f6e3a, 0x6cc24a, LEAF).shaded(0.5).swaying(0.3, 0.6)
+    let ring = if lod == 0 { 9u32 } else if lod == 1 { 7 } else { 3 }
+    if lod < 2 { m.add(tree_puff(vec(0.0, 11.4, 0.0), vec(4.0, 2.2, 4.0), 701, pd), crown) }
+    for i in 0..ring {
+        let a = i.to_f32() * (std.f32.TAU / ring.to_f32()) + 0.2
+        let (s, c) = std.f32.sin_cos(a)
+        m.add(tree_puff(vec(4.6 * c, 11.0, 4.6 * s), vec(3.0, 2.0, 3.0), 710 + i, pd), crown)
+    }
+    let nr = if lod == 0 { 8u32 } else if lod == 1 { 5 } else { 0 }
+    for k in 0..nr {
+        let a = k.to_f32() * 0.8 + 0.3
+        let rr = 4.6 + (k % 2).to_f32() * 0.6
+        let (s, c) = std.f32.sin_cos(a)
+        m.add(tree_hose([(rr * c, 10.2, rr * s, 0.07), (rr * c + 0.25, 6.0, rr * s + 0.1, 0.05), (rr * c + 0.4, 1.0, rr * s + 0.2, 0.03)], 4u64, 1, vec(1.0, 0.0, 0.0)), trunk)
+    }
+    m
+}

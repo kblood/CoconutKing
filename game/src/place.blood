@@ -1,0 +1,349 @@
+/// Puts everything that never moves on the island: trees, plants, stones, ruins. The same seed gives the same jungle.
+namespace game
+
+/// One standing thing (32 bytes). `sy` stretches it upwards.
+@derive(Copy) @repr(C)
+pub struct Inst { pub p: bloodshot.V3, pub yaw: f32, pub s: f32, pub sy: f32, pub kind: u32, pub tint: u32 }
+
+/// Cells of 16 m keep drawing and bumping cheap.
+pub const CELLS: u64 = 24
+pub const CELL: f32 = 16.0
+
+/// What a model does in the world: distances for less detail, for not drawing at all, and what one bumps into.
+@derive(Copy)
+pub struct Rule {
+    pub near: f32 = 24.0
+    pub mid: f32 = 60.0
+    pub far: f32 = 120.0
+    pub shadow: bool = true
+    /// 0 nothing, 1 a round post, 2 a box. `a`, `b` are the radius or the half sides, `h` the height.
+    pub solid: u32 = 0
+    pub a: f32 = 0.0
+    pub b: f32 = 0.0
+    pub h: f32 = 0.0
+}
+priv fn post(near: f32, mid: f32, far: f32, a: f32, h: f32) -> Rule { Rule { near, mid, far, solid: 1, a, h } }
+priv fn boxed(near: f32, mid: f32, far: f32, a: f32, b: f32, h: f32) -> Rule { Rule { near, mid, far, solid: 2, a, b, h } }
+priv fn green(near: f32, mid: f32, far: f32) -> Rule { Rule { near, mid, far, shadow: near > 15.0 } }
+
+pub fn rule(kind: u32) -> Rule {
+    if kind == PALM || kind == PALM_BENT { return post(30.0, 75.0, 420.0, 0.22, 7.0) }
+    if kind == GIANT { return post(42.0, 95.0, 500.0, 1.35, 15.0) }
+    if kind == BROADLEAF { return post(30.0, 70.0, 420.0, 0.4, 6.0) }
+    if kind == FIG { return post(32.0, 75.0, 420.0, 0.95, 8.0) }
+    if kind == BANANA_TREE { return post(22.0, 50.0, 200.0, 0.22, 3.0) }
+    if kind == BAMBOO { return post(24.0, 55.0, 240.0, 0.7, 6.0) }
+    if kind == FALLEN_LOG { return boxed(24.0, 55.0, 150.0, 2.4, 0.45, 0.85) }
+    if kind == STUMP { return post(22.0, 50.0, 110.0, 0.6, 0.9) }
+    if kind == ROCK_BIG { return post(28.0, 70.0, 260.0, 1.0, 1.5) }
+    if kind == ROCK_FLAT { return post(26.0, 60.0, 200.0, 1.15, 0.78) }
+    if kind == CLIFF { return Rule { near: 40.0, mid: 95.0, far: 420.0 } }
+    if kind == PEBBLES || kind == SPROUTS || kind == GRASS_TUFT || kind == MUSHROOMS || kind == ORCHID { return green(11.0, 24.0, 46.0) }
+    if kind == LILY_PADS || kind == REEDS || kind == ROOTS || kind == IVY { return green(18.0, 38.0, 80.0) }
+    if kind == LIANAS { return green(24.0, 55.0, 130.0) }
+    if kind == FERN || kind == MONSTERA || kind == TARO || kind == HELICONIA { return green(16.0, 34.0, 78.0) }
+    if kind == BUSH || kind == FLOWER_BUSH { return green(18.0, 42.0, 130.0) }
+    if kind == PILLAR { return boxed(30.0, 75.0, 260.0, 0.55, 0.55, 4.5) }
+    if kind == PILLAR_BROKEN { return boxed(28.0, 70.0, 220.0, 0.5, 0.5, 1.7) }
+    if kind == WALL { return boxed(30.0, 75.0, 260.0, 2.0, 0.42, 3.5) }
+    if kind == WALL_BROKEN { return boxed(30.0, 75.0, 260.0, 1.9, 0.42, 1.4) }
+    if kind == ALTAR { return post(30.0, 70.0, 200.0, 1.0, 1.05) }
+    if kind == MONKEY_STATUE { return boxed(32.0, 80.0, 260.0, 0.95, 0.9, 2.6) }
+    if kind == PLATFORM { return boxed(45.0, 110.0, 400.0, 1.7, 1.7, 0.0) }
+    if kind == GATE_HEAD { return Rule { near: 60.0, mid: 140.0, far: 600.0 } }
+    if kind == ARCH || kind == BEAM || kind == TARGET_HEAD || kind == GATE_JAW { return Rule { near: 35.0, mid: 85.0, far: 300.0 } }
+    if kind == BRAZIER { return post(26.0, 60.0, 180.0, 0.5, 1.2) }
+    if kind == TENT { return boxed(28.0, 70.0, 220.0, 1.3, 0.9, 1.9) }
+    if kind == CRATE { return boxed(20.0, 50.0, 140.0, 0.45, 0.45, 0.9) }
+    if kind == SIGNPOST { return post(24.0, 55.0, 150.0, 0.15, 1.7) }
+    if kind == BOAT { return boxed(28.0, 70.0, 220.0, 0.7, 1.8, 0.6) }
+    if kind == THRONE { return boxed(32.0, 80.0, 260.0, 1.5, 1.1, 1.0) }
+    if kind == CHEST { return boxed(22.0, 50.0, 140.0, 0.6, 0.42, 0.75) }
+    if kind == BRIDGE { return Rule { near: 30.0, mid: 75.0, far: 260.0 } }
+    if kind == HERO || kind == MONKEY { return Rule { near: 14.0, mid: 32.0, far: 150.0 } }
+    if kind == KING { return Rule { near: 26.0, mid: 60.0, far: 300.0 } }
+    Rule { near: 18.0, mid: 42.0, far: 110.0 }
+}
+
+pub fn no_tint() -> u32 { 0xff808080 }
+priv fn tint(warm: f32, light: f32) -> u32 {
+    let f = 0.5 * light
+    byte(f * (1.0 + warm * 0.35)) | (byte(f) << 8) | (byte(f * (1.0 - warm * 0.4)) << 16) | 0xff000000
+}
+
+pub struct Garden { pub list: Vec<Inst> = [] }
+pub fn Garden.stand(mut g: Garden, kind: u32, x: f32, y: f32, z: f32, yaw: f32, s: f32) {
+    g.list.push(Inst { p: vec(x, y, z), yaw, s, sy: 1.0, kind, tint: no_tint() })
+}
+priv fn Garden.tall(mut g: Garden, kind: u32, x: f32, y: f32, z: f32, yaw: f32, s: f32, sy: f32) {
+    g.list.push(Inst { p: vec(x, y, z), yaw, s, sy, kind, tint: no_tint() })
+}
+
+pub const QUARTER: f32 = 1.5707964
+
+/// The ruins, the camp and everything else with a fixed place.
+priv fn put_places(mut g: Garden, hs: [f32], mut r: Rng) {
+    let gy = fn_ground(hs, 0.0, 0.0)
+    // Beach and camp.
+    g.stand(BOAT, 7.0, fn_ground(hs, 7.0, 147.0) - 0.05, 147.0, 0.6, 1.0)
+    g.stand(SIGNPOST, 2.8, fn_ground(hs, 2.8, 139.0), 139.0, 0.2, 1.0)
+    let cy = fn_ground(hs, CAMP_X, CAMP_Z)
+    g.stand(TENT, -6.0, cy, 119.0, 1.0, 1.25)
+    g.stand(CRATE, -2.6, cy, 116.4, 0.4, 1.0)
+    g.stand(CRATE, -3.7, cy, 115.9, 1.1, 1.0)
+    g.stand(CRATE, -3.0, cy + 0.88, 116.1, 0.9, 0.85)
+    g.stand(CAMPFIRE, 2.4, cy, 121.0, 0.0, 1.0)
+    g.stand(SIGNPOST, 3.6, cy, 115.0, 0.1, 1.0)
+    g.stand(FALLEN_LOG, 5.8, cy, 122.6, 1.3, 0.7)
+    g.stand(COCONUT_PILE, -4.4, cy, 122.6, 0.0, 1.0)
+    // The plaza: broken colonnade, statues, fire bowls, the King's throne.
+    for i in 0..14u32 {
+        let a = i.to_f32() * std.f32.TAU / 14.0 + 0.22
+        let x = std.f32.sin(a) * 17.5
+        let z = PLAZA_Z + std.f32.cos(a) * 17.5
+        if std.f32.abs(x) < 4.5 || (z > -7.0 && z < 4.0) || (x > 6.0 && z < -14.0) { continue }
+        g.stand(if i % 3 == 0 { PILLAR } else { PILLAR_BROKEN }, x, fn_ground(hs, x, z) - 0.1, z, a, 1.0)
+    }
+    g.stand(MONKEY_STATUE, -9.2, gy, -21.5, 0.25, 1.1)
+    g.stand(MONKEY_STATUE, 9.2, gy, -21.5, -0.25, 1.1)
+    g.stand(BRAZIER, -4.4, gy, -21.0, 0.0, 1.0)
+    g.stand(BRAZIER, 4.4, gy, -21.0, 0.0, 1.0)
+    g.stand(THRONE, -10.5, gy, -9.0, 1.2, 1.25)
+    for (x, z) in [(-1.5f32, 13.0f32), (2.4, 13.6), (13.4, 3.5)] { g.stand(SIGNPOST, x, fn_ground(hs, x, z), z, 0.0, 1.0) }
+    g.stand(GATE_HEAD, 0.0, gy - 0.15, GATE_Z, 0.0, 1.0)
+    ring(mut g, 0.0, VAULT_Z, PLAZA_H - 0.2, 8.3, 14, 0.0, 1.95)
+    for s in [-1.0f32, 1.0] { for i in 0..3u32 { g.tall(WALL, 2.75 * s, PLAZA_H - 0.2, -35.0 - i.to_f32() * 4.0, QUARTER * s, 1.0, 1.9) } }
+    for i in 0..3u32 { g.stand(BEAM, 0.0, PLAZA_H + 5.4, -35.0 - i.to_f32() * 4.4, 0.0, 1.0) }
+    for i in 0..5u32 { let a = i.to_f32() * 1.2566; g.stand(TORCH, std.f32.sin(a) * 7.55, PLAZA_H + 2.6, VAULT_Z + std.f32.cos(a) * 7.55, a + std.f32.PI, 1.2) }
+    // The Sun Temple.
+    g.stand(ARCH, SUN_X, SUN_H, SUN_DOOR_Z + 1.5, 0.0, 1.25)
+    for s in [-1.0f32, 1.0] {
+        for i in 0..11u32 { g.tall(WALL, SUN_X + (SUN_HALF + 0.55) * s, SUN_H - 0.2, SUN_DOOR_Z - 2.0 - i.to_f32() * 4.0, QUARTER * s, 1.0, 1.72) }
+        for i in 0..2u32 { g.tall(WALL, SUN_X + (SUN_HALF + 0.55) * s, SUN_H - 5.4, PIT_Z0 - 2.0 - i.to_f32() * 4.0, QUARTER * s, 1.0, 1.55) }
+        g.stand(MONKEY_STATUE, SUN_X + 5.6 * s, SUN_H, -55.5, 0.0, 1.0)
+        g.stand(BRAZIER, SUN_X + 3.4 * s, SUN_H, -57.5, 0.0, 1.0)
+        for i in 0..5u32 { g.stand(TORCH, SUN_X + (SUN_HALF + 0.1) * s, SUN_H + 2.7, -66.0 - i.to_f32() * 9.0, -QUARTER * s, 1.1) }
+        for z in [-68.0f32, -71.0, -74.0] { g.stand(DART_HEAD, SUN_X + (SUN_HALF + 0.12) * s, SUN_H + 1.15, z, -QUARTER * s, 0.9) }
+    }
+    ring(mut g, SUN_X, SUN_ALTAR_Z, SUN_H - 0.2, 8.2, 14, 0.0, 1.72)
+    for i in 0..5u32 { g.stand(BEAM, SUN_X, SUN_H + 5.3, -66.0 - i.to_f32() * 8.0, 0.0, 1.32); g.stand(LIANAS, SUN_X + r.range(-2.0, 2.0), SUN_H + 5.5, -66.0 - i.to_f32() * 8.0, r.range(-0.3, 0.3), 0.4) }
+    g.stand(ALTAR, SUN_X, SUN_H, SUN_ALTAR_Z, 0.0, 1.0)
+    // The grotto: a roof of rock behind the waterfall.
+    g.stand(ALTAR, FALL_X, POND_LEVEL + 0.45, FALL_Z - 11.5, 0.0, 1.0)
+    for i in 0..4u32 { g.stand(BEAM, FALL_X, POND_LEVEL + 7.0, FALL_Z - 1.6 - i.to_f32() * 2.4, r.range(-0.1, 0.1), 1.3) }
+    ring(mut g, FALL_X, FALL_Z - 11.5, POND_LEVEL, 6.3, 11, 0.0, 2.1)
+    for s in [-1.0f32, 1.0] {
+        g.stand(TORCH, FALL_X + 3.5 * s, POND_LEVEL + 3.0, FALL_Z - 5.0, -QUARTER * s, 1.2)
+        g.tall(CLIFF, FALL_X + 6.9 * s, POND_LEVEL - 2.5, FALL_Z + 0.3, 0.12 * s, 1.0, 2.5)
+        g.tall(CLIFF, FALL_X + 12.4 * s, POND_LEVEL - 2.0, FALL_Z + 0.6, -0.1 * s, 1.05, 2.4)
+        g.tall(CLIFF, FALL_X + 18.4 * s, POND_LEVEL - 1.0, FALL_Z + 0.2, 0.08 * s, 1.1, 2.25)
+        g.tall(CLIFF, FALL_X + 24.5 * s, POND_LEVEL - 0.5, FALL_Z + 0.4, -0.1 * s, 1.1, 2.1)
+    }
+    g.tall(CLIFF, FALL_X, POND_LEVEL + 8.0, FALL_Z - 1.6, 0.0, 1.35, 0.92)
+    for (i, h) in [(0u32, 2.6f32), (1, 3.4), (2, 2.8)] { let (x, z, yaw) = target_place(i); g.stand(TARGET_HEAD, x, POND_LEVEL + h, z, yaw, 1.0) }
+    // The Moon Temple.
+    for x in [82.5f32, 93.0] { g.stand(PLATFORM, x, RAVINE_H, RAVINE_Z, 0.0, 1.0) }
+    g.stand(ALTAR, 116.0, RAVINE_H, RAVINE_Z, 0.0, 1.0)
+    for i in 0..8u32 {
+        let a = i.to_f32() * std.f32.TAU / 8.0 + 0.39
+        g.stand(if i % 2 == 0 { PILLAR } else { PILLAR_BROKEN }, 116.0 + std.f32.sin(a) * 7.2, RAVINE_H - 0.1, RAVINE_Z + std.f32.cos(a) * 7.2, a, 1.0)
+    }
+    g.stand(MONKEY_STATUE, 123.0, RAVINE_H - 0.1, RAVINE_Z, -QUARTER, 1.0)
+    g.stand(ARCH, 69.0, RAVINE_H, RAVINE_Z, QUARTER, 1.0)
+    for (x, s) in [(68.0f32, 1.0f32), (107.5, 1.0)] { g.stand(GIANT, x, RAVINE_H - 0.6, RAVINE_Z - 9.5, x, s) }
+    // Rock faces along the ravine.
+    for i in 0..34u32 {
+        let z = -112.0 + i.to_f32() * 6.6
+        for s in [-1.0f32, 1.0] {
+            let x = 88.0 + 5.0 * std.f32.sin((z - RAVINE_Z) * 0.045)
+            let (_, wide) = ravine(x, z)
+            let ex = x + (wide + 0.9) * s
+            let top = fn_ground(hs, ex + 2.5 * s, z)
+            if top > 3.0 { g.tall(CLIFF, ex, -3.2, z, -QUARTER * s + r.range(-0.1, 0.1), 1.12, (top + 2.7) / 7.0 / 1.12) }
+        }
+    }
+    // Trail ends.
+    g.stand(ARCH, 60.0, 5.4, 80.0, 0.5, 0.9)
+    g.stand(MONKEY_STATUE, -122.0, 6.4, 8.0, 0.8, 0.9)
+    g.stand(WALL_BROKEN, -117.0, 6.3, 6.0, 0.3, 1.0)
+    g.stand(WALL_BROKEN, 128.0, 6.8, 20.0, 1.2, 1.0)
+    g.stand(PILLAR_BROKEN, 121.0, 6.8, 25.0, 0.0, 1.0)
+    for i in 0..26u32 { let (x, z, on) = perch_place(i); if on != 0 { g.stand(on, x, fn_ground(hs, x, z) - 0.05, z, i.to_f32(), 1.0) } }
+}
+/// A round wall with an opening towards +Z (south) of about one piece.
+priv fn ring(mut g: Garden, x: f32, z: f32, y: f32, rad: f32, n: u32, gap: f32, sy: f32) {
+    for i in 1..n {
+        let a = gap + i.to_f32() * std.f32.TAU / n.to_f32()
+        g.tall(WALL, x + std.f32.sin(a) * rad, y, z + std.f32.cos(a) * rad, a, 1.0, sy)
+    }
+}
+/// The three stone mouths round the pond: x, z, the way they look.
+pub fn target_place(i: u32) -> (f32, f32, f32) {
+    if i == 0 { return (FALL_X - 9.6, FALL_Z + 2.6, 0.15) }
+    if i == 1 { return (FALL_X + 9.8, FALL_Z + 2.6, -0.15) }
+    (FALL_X - 21.0, FALL_Z + 5.0, 0.7)
+}
+pub fn target_height(i: u32) -> f32 { POND_LEVEL + if i == 0 { 2.6f32 } else if i == 1 { 3.4 } else { 2.8 } }
+/// Where monkeys sit: x, z and what they sit on (0 = the ground).
+pub const PERCHES: u32 = 14
+pub fn perch_place(i: u32) -> (f32, f32, u32) {
+    if i == 0 { return (-9.0, 98.0, ROCK_FLAT) }
+    if i == 1 { return (6.5, 84.0, STUMP) }
+    if i == 2 { return (-6.0, 66.0, PILLAR) }
+    if i == 3 { return (9.0, 44.0, ROCK_FLAT) }
+    if i == 4 { return (-8.0, 34.0, PILLAR_BROKEN) }
+    if i == 5 { return (-30.0, -21.0, ROCK_FLAT) }
+    if i == 6 { return (-52.0, -28.0, STUMP) }
+    if i == 7 { return (-54.0, -52.0, PILLAR) }
+    if i == 8 { return (40.0, -14.0, STUMP) }
+    if i == 9 { return (62.0, -36.0, PILLAR_BROKEN) }
+    if i == 10 { return (22.0, -44.0, ROCK_FLAT) }
+    if i == 11 { return (44.0, 72.0, STUMP) }
+    if i == 12 { return (-84.0, 46.0, ROCK_FLAT) }
+    if i == 13 { return (127.0, -2.0, PILLAR_BROKEN) }
+    (0.0, 0.0, 0)
+}
+pub fn fn_ground(hs: [f32], x: f32, z: f32) -> f32 { height_at(hs, x, z) }
+
+/// How free a spot must be kept: 0 nothing may grow, 1 everything may.
+priv fn room(ts: [Vec<Knot>], ws: [Knot], x: f32, z: f32) -> f32 {
+    let d: f32 = 1.0e9
+    for t in ts { d = std.f32.min(d, along(t, x, z).0) }
+    let m = smooth(1.6, 5.0, d)
+    m = std.f32.min(m, smooth(18.5, 23.0, dist2(x, z, 0.0, PLAZA_Z)))
+    m = std.f32.min(m, smooth(9.0, 14.0, dist2(x, z, CAMP_X, CAMP_Z)))
+    m = std.f32.min(m, smooth(9.5, 13.0, dist2(x, z, 116.0, RAVINE_Z)))
+    m = std.f32.min(m, smooth(6.0, 10.0, dist2(x, z, 66.0, RAVINE_Z)))
+    m = std.f32.min(m, smooth(9.5, 11.5, dist2(x, z, SUN_X, SUN_ALTAR_Z)))
+    m = std.f32.min(m, smooth(9.5, 11.5, dist2(x, z, 0.0, VAULT_Z)))
+    m = std.f32.min(m, smooth(7.5, 9.5, dist2(x, z, FALL_X, FALL_Z - 11.0)))
+    if std.f32.abs(x - SUN_X) < 5.6 && z < -48.0 && z > -104.0 { m = 0.0 }
+    if std.f32.abs(x) < 9.0 && z < -18.0 && z > -46.0 { m = 0.0 }
+    if std.f32.abs(x - FALL_X) < 5.4 && z < -56.0 && z > -74.0 { m = 0.0 }
+    // Nothing may grow between the pond and the stone mouths.
+    for i in 0..3u32 { let (tx, tz, _) = target_place(i); m = std.f32.min(m, smooth(6.5, 9.0, dist2(x, z, tx, tz + 6.0))) }
+    for i in 0..TREASURES { let (tx, tz) = treasure_place(i); m = std.f32.min(m, smooth(1.6, 3.4, dist2(x, z, tx, tz))) }
+    for i in 0..PERCHES { let (px, pz, _) = perch_place(i); m = std.f32.min(m, smooth(1.6, 3.0, dist2(x, z, px, pz))) }
+    m
+}
+
+pub const TREASURES: u32 = 12
+pub fn treasure_place(i: u32) -> (f32, f32) {
+    if i == 0 { return (-17.0, 146.0) }
+    if i == 1 { return (62.5, 85.5) }
+    if i == 2 { return (-121.0, 13.0) }
+    if i == 3 { return (-91.0, -45.0) }
+    if i == 4 { return (-62.0, -80.0) }
+    if i == 5 { return (-12.0, -104.0) }
+    if i == 6 { return (125.0, 24.0) }
+    if i == 7 { return (31.0, 34.0) }
+    if i == 8 { return (-38.0, 104.0) }
+    if i == 9 { return (58.0, -66.0) }
+    if i == 10 { return (-30.0, 34.0) }
+    (45.5, -92.0)
+}
+
+/// Fills `out` cell by cell; `cells[c]..cells[c + 1]` are the things in cell c. Returns how many there are.
+pub fn place_all(seed: u32, hs: [f32], splat: [u32], mut out: [Inst], mut cells: [u32]) -> u32 {
+    let g = Garden {}
+    let r = rng(seed.wrapping_add(99))
+    put_places(mut g, hs, mut r)
+    let n = bloodshot.Noise { seed: seed.wrapping_add(5) }
+    let ts = trails()
+    let ws = stream()
+    // From the largest to the smallest: spacing, how many tries per layer.
+    for (layer, step) in [(0u32, 12.5f32), (1, 6.6), (2, 2.9), (3, 2.35)] {
+        let count = (340.0 / step).to_u32()
+        for j in 0..count { for i in 0..count {
+            let x = -170.0 + (i.to_f32() + r.range(0.08, 0.92)) * step
+            let z = -170.0 + (j.to_f32() + r.range(0.08, 0.92)) * step
+            let dice = r.unit()
+            let yaw = r.range(0.0, std.f32.TAU)
+            let size = r.range(0.78, 1.25)
+            let warm = r.range(-1.0, 1.0)
+            let y = height_at(hs, x, z)
+            if y < 0.55 || y > 62.0 { continue }
+            let o = (z + HALF).to_u64() * GRID + (x + HALF).to_u64()
+            let sp = splat[o]
+            let sand = (sp & 255).to_f32() / 255.0
+            let rock = ((sp >> 16) & 255).to_f32() / 255.0
+            let wet = (sp >> 24).to_f32() / 255.0
+            if y < water_at(x, z) + 0.05 {
+                if layer == 3 && wet > 0.9 && dice < 0.1 && dist2(x, z, FALL_X, FALL_Z) > 9.0 { g.stand(LILY_PADS, x, water_at(x, z) + 0.02, z, yaw, size) }
+                continue
+            }
+            let free = room(ts, ws, x, z)
+            let flat = slope_at(hs, x, z).y
+            let thick = clamp01(0.55 + n.fbm2(x * 0.022, z * 0.022, 3) * 1.5)
+            let kind = 0u32
+            let sink: f32 = 0.05
+            if layer == 0 {
+                if free < 0.95 || flat < 0.86 || rock > 0.5 || sand > 0.25 || dice > 0.25 + thick * 0.55 { continue }
+                kind = if dice < 0.22 { FIG } else { GIANT }
+                sink = 0.5
+            } else if layer == 1 {
+                if free < 0.6 || flat < 0.78 { continue }
+                if sand > 0.3 {
+                    if dice > 0.5 { continue }
+                    kind = if dice < 0.1 { PALM_BENT } else if dice < 0.4 { PALM } else { ROCK_BIG }
+                } else if rock > 0.45 { if dice > 0.3 { continue }; kind = ROCK_BIG } else {
+                    if dice > 0.35 + thick * 0.45 { continue }
+                    let pick = r.unit()
+                    kind = if pick < 0.2 { PALM } else if pick < 0.56 { BROADLEAF } else if pick < 0.72 { BANANA_TREE } else if pick < 0.82 { BAMBOO } else if pick < 0.9 { ROCK_BIG } else if pick < 0.96 { FALLEN_LOG } else { STUMP }
+                }
+                sink = 0.18
+            } else if layer == 2 {
+                if free < 0.35 || flat < 0.7 { continue }
+                if wet > 0.55 && dice < 0.4 { kind = if dice < 0.25 { REEDS } else { TARO } } else if sand > 0.4 || rock > 0.5 { if dice > 0.14 { continue }; kind = if dice < 0.06 { ROCK_FLAT } else { PEBBLES } } else {
+                    if dice > 0.2 + thick * 0.62 { continue }
+                    let pick = clamp01(r.unit() * 0.75 + 0.25 * clamp01(0.5 + n.fbm2(x * 0.06, z * 0.06 + 70.0, 2) * 1.6))
+                    kind = if pick < 0.24 { FERN } else if pick < 0.4 { MONSTERA } else if pick < 0.52 { TARO } else if pick < 0.7 { BUSH } else if pick < 0.79 { FLOWER_BUSH } else if pick < 0.88 { HELICONIA } else if pick < 0.94 { ROOTS } else { ROCK_FLAT }
+                }
+            } else {
+                if free < 0.12 || flat < 0.66 || sand > 0.5 || rock > 0.6 { continue }
+                if dice > 0.5 { continue }
+                let pick = r.unit()
+                kind = if pick < 0.36 { SPROUTS } else if pick < 0.68 { FERN } else if pick < 0.76 { MUSHROOMS } else if pick < 0.86 { ORCHID } else { PEBBLES }
+                if kind == FERN { size *= 0.6 }
+            }
+            g.list.push(Inst { p: vec(x, y - sink, z), yaw, s: size, sy: r.range(0.92, 1.1), kind, tint: tint(warm * 0.5 + (thick - 0.5) * -0.4, r.range(0.86, 1.12)) })
+            // Lianas hang from the big ones.
+            if layer == 0 { for q in 0..4u32 {
+                let a = yaw + q.to_f32() * 1.7
+                let d = r.range(3.0, 6.0)
+                g.list.push(Inst { p: vec(x + std.f32.sin(a) * d, y + r.range(10.5, 13.0) * size * if kind == FIG { 0.62f32 } else { 1.0 }, z + std.f32.cos(a) * d), yaw: a, s: r.range(0.8, 1.35), sy: r.range(0.9, 1.5), kind: LIANAS, tint: tint(warm * 0.4, 1.0) })
+            } }
+        } }
+    }
+    // Rock faces wherever the ground is very steep.
+    let c = 64u64
+    for j in 0..c { for i in 0..c {
+        let x = -160.0 + i.to_f32() * 5.0
+        let z = -160.0 + j.to_f32() * 5.0
+        let y = height_at(hs, x, z)
+        let s = slope_at(hs, x, z)
+        if y < 3.0 || s.y > 0.62 || room(ts, ws, x, z) < 0.9 || ravine(x, z).0 < 22.0 || (z > -66.0 && z < -52.0 && x < -44.0) { continue }
+        let down = std.f32.atan2(s.x, s.z)
+        g.list.push(Inst { p: vec(x, height_at(hs, x + s.x * 3.0, z + s.z * 3.0) - 1.2, z), yaw: down, s: 0.95, sy: 0.9, kind: CLIFF, tint: no_tint() })
+    } }
+    // Counting sort into the cells.
+    let total = CELLS * CELLS
+    for i in 0..total + 1 { cells[i] = 0 }
+    let room_left = out.len
+    let used = std.num.min<u64>(g.list.len(), room_left)
+    for i in 0..used { cells[cell_of(g.list[i].p.x, g.list[i].p.z) + 1] += 1 }
+    for i in 0..total { cells[i + 1] += cells[i] }
+    let next: Vec<u32> = []
+    for i in 0..total { next.push(cells[i]) }
+    for i in 0..used {
+        let q = cell_of(g.list[i].p.x, g.list[i].p.z)
+        out[next[q].to_u64()] = g.list[i]
+        next[q] += 1
+    }
+    g.list.len().to_u32()
+}
+pub fn cell_of(x: f32, z: f32) -> u64 {
+    let i = std.f32.clamp((x + HALF) / CELL, 0.0, CELLS.to_f32() - 1.0).to_u64()
+    let j = std.f32.clamp((z + HALF) / CELL, 0.0, CELLS.to_f32() - 1.0).to_u64()
+    j * CELLS + i
+}

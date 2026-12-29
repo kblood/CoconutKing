@@ -1,0 +1,6 @@
+Package {
+    name: "game"
+    caps: []
+    deps: [Dep { name: "bloodshot" }, Dep { name: "motion" }]
+    ffi: Ffi { symbols: ["ck_*"], common: Link { ld_flags: ["--export-memory"] } }
+}

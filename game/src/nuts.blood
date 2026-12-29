@@ -1,0 +1,134 @@
+/// Coconuts in the air, things to pick up, and who gets hit.
+namespace game
+
+/// Starts a coconut towards a point so that it lands there.
+pub fn throw_at(mut g: Game, from: bloodshot.V3, to: bloodshot.V3, pace: f32, ape: u32) {
+    let d = to.sub(from)
+    let flat = std.f32.max(0.5, std.f32.sqrt(d.x * d.x + d.z * d.z))
+    let t = std.f32.max(0.12, flat / pace)
+    throw_with(mut g, from, vec(d.x / t, d.y / t + 0.5 * 14.0 * t, d.z / t), ape)
+}
+pub fn throw_with(mut g: Game, from: bloodshot.V3, v: bloodshot.V3, ape: u32) {
+    let slot: u64 = 0
+    let oldest: f32 = 1.0e9
+    for i in 0..NUTS {
+        if g.nuts[i].live == 0 { slot = i; break }
+        if g.nuts[i].life < oldest { oldest = g.nuts[i].life; slot = i }
+    }
+    g.nuts[slot] = Nut { p: from, v, life: 9.0, from_ape: ape, spin: 0.0, live: 1 }
+    sound(mut g, 4, from, 0.7)
+}
+
+pub fn nuts_move(mut g: Game, hs: [f32], st: [Inst], cs: [u32], ks: [f32]) {
+    for i in 0..NUTS { if g.nuts[i].live != 0 { nut_move(mut g, i, hs, st, cs, ks) } }
+}
+priv fn nut_move(mut g: Game, i: u64, hs: [f32], st: [Inst], cs: [u32], ks: [f32]) {
+    let dt = g.dt
+    let n = g.nuts[i]
+    n.life -= dt
+    if n.life <= 0.0 { n.live = 0; burst(mut g, 0, 4, n.p, 0.6, 0.6, 0.5, 0.3, 0xe8dcc0); g.nuts[i] = n; return }
+    n.v.y -= 14.0 * dt
+    let old = n.p
+    n.p = n.p.add(n.v.mul(dt))
+    let fast = n.v.length()
+    n.spin += fast * dt * 2.4
+    // Ground and water.
+    let y = height_at(hs, n.p.x, n.p.z) + 0.16
+    if over_tiles(g, n.p) { y = std.f32.max(y, SUN_H + 0.16) }
+    let sea = water_at(n.p.x, n.p.z)
+    if n.p.y < sea && old.y >= sea { splash(mut g, vec(n.p.x, sea, n.p.z), 0.6); n.life = std.f32.min(n.life, 3.0) }
+    if n.p.y < sea { n.v = vec(n.v.x * 0.94, (n.v.y + (sea - n.p.y) * 60.0 * dt + 8.0 * dt) * 0.93, n.v.z * 0.94) }
+    if n.p.y < y {
+        if old.y < y - 0.9 { n.p.x = old.x; n.p.z = old.z; n.v.x *= -0.4; n.v.z *= -0.4 } else { n.p.y = y }
+        if n.v.y < -2.5 { sound(mut g, 5, n.p, clamp01(fast * 0.05)); burst(mut g, 0, 3, n.p, 1.2, 0.8, 0.5, 0.28, 0xcdb48a) }
+        if n.v.y < 0.0 { n.v.y = if n.v.y < -1.5 { -n.v.y * 0.42 } else { 0.0 } }
+        let s = slope_at(hs, n.p.x, n.p.z)
+        n.v.x = n.v.x * (1.0 - 2.2 * dt) + s.x * 6.0 * dt
+        n.v.z = n.v.z * (1.0 - 2.2 * dt) + s.z * 6.0 * dt
+    }
+    let c = touch(st, cs, ks, vec(n.p.x, n.p.y - 0.15, n.p.z), 0.16, 0.3, 0.05)
+    if c.hit {
+        let out = vec(c.p.x - n.p.x, 0.0, c.p.z - n.p.z).unit()
+        let into = n.v.x * out.x + n.v.z * out.z
+        if into < 0.0 {
+            n.v.x -= out.x * into * 1.5; n.v.z -= out.z * into * 1.5
+            if fast > 4.0 { sound(mut g, 5, n.p, 0.6); burst(mut g, 1, 3, n.p, 1.5, 1.0, 1.2, 0.2, 0x6fbf3f) }
+        }
+        n.p.x = c.p.x; n.p.z = c.p.z
+    }
+    if c.floor > n.p.y - 0.17 && n.v.y < 0.0 { n.p.y = c.floor + 0.16; n.v.y = if n.v.y < -1.5 { -n.v.y * 0.4 } else { 0.0 }; n.v.x *= 0.97; n.v.z *= 0.97 }
+    // Who is hit?
+    if n.from_ape == 0 && fast > 5.0 {
+        for a in 0..APES {
+            if g.apes[a].mood < DIZZY && g.apes[a].p.add(vec(0.0, 0.55, 0.0)).distance(n.p) < 0.8 {
+                ape_hit(mut g, a, n.v)
+                n.v = vec(-n.v.x * 0.25, 4.0, -n.v.z * 0.25)
+            }
+        }
+        for t in 0..3u32 {
+            let (x, z, _) = target_place(t)
+            if (g.fed >> t) & 1 == 0 && vec(x, target_height(t), z).distance(n.p) < 1.2 { feed_mouth(mut g, t); n.live = 0 }
+        }
+    }
+    if n.from_ape == 1 && fast > 4.0 && g.hero.p.add(vec(0.0, 0.9, 0.0)).distance(n.p) < 0.72 {
+        hero_hurt(mut g, n.v.unit().mul(4.0))
+        n.v = vec(-n.v.x * 0.2, 3.5, -n.v.z * 0.2)
+        n.from_ape = 2
+    }
+    // A coconut that lies still can be picked up.
+    if fast < 2.5 && n.life < 8.3 && g.hero.p.add(vec(0.0, 0.3, 0.0)).distance(n.p) < 0.95 && g.hero.nuts < 9 {
+        n.live = 0; g.hero.nuts += 1
+        sound(mut g, 9, n.p, 0.8); burst(mut g, 3, 3, n.p, 1.0, 1.4, 0.4, 0.2, 0xfff0b0)
+    }
+    g.nuts[i] = n
+}
+pub fn splash(mut g: Game, p: bloodshot.V3, big: f32) {
+    sound(mut g, 21, p, clamp01(big))
+    burst(mut g, 2, (10.0 * big + 4.0).to_u32(), p, 2.2 * big + 0.6, 4.6 * big + 1.0, 0.8, 0.16, 0xd8f6ff)
+    part(mut g, 6, p.add(vec(0.0, 0.05, 0.0)), vec(0.0, 0.0, 0.0), 0.9, 1.4 * big + 0.5, 0xe8fbff)
+}
+
+/// Coconuts under the palms, bananas under the banana trees, a heart here and there.
+pub fn picks_init(mut g: Game, hs: [f32], st: [Inst], cs: [u32]) {
+    let r = rng(41)
+    let n: u64 = 0
+    for (x, z, kind) in [(2.0f32, 134.0f32, COCONUT), (-2.2, 131.0, COCONUT), (1.0, 128.4, COCONUT), (-3.6, 123.4, COCONUT), (-5.2, 123.0, COCONUT), (3.0, 104.0, BANANA_BUNCH), (0.0, 78.0, BANANA_BUNCH), (-66.0, -34.0, COCONUT), (-58.5, -40.0, COCONUT), (-57.0, -42.0, COCONUT), (-62.0, -36.0, COCONUT), (-56.0, -44.5, BANANA_BUNCH), (70.0, -26.0, HEART), (37.0, -52.0, HEART), (-55.0, -39.0, HEART), (113.0, -24.0, HEART), (-6.0, 8.0, HEART), (31.0, -50.0, BANANA_BUNCH)] {
+        g.picks[n] = Pick { p: vec(x, height_at(hs, x, z) + 0.35, z), kind, wait: 0.0, once: 0 }
+        n += 1
+    }
+    let end = cs[CELLS * CELLS].to_u64()
+    for i in 0..end {
+        if n >= PICKS { break }
+        let q = st[i]
+        let kind = if (q.kind == PALM || q.kind == PALM_BENT) && r.unit() < 0.5 { COCONUT } else if q.kind == BANANA_TREE && r.unit() < 0.3 { BANANA_BUNCH } else if q.kind == ROCK_FLAT && r.unit() < 0.04 { HEART } else { 0u32 }
+        if kind == 0 { continue }
+        let a = r.range(0.0, std.f32.TAU)
+        let d = r.range(0.9, 2.2)
+        let x = q.p.x + std.f32.sin(a) * d
+        let z = q.p.z + std.f32.cos(a) * d
+        let y = height_at(hs, x, z)
+        if y < 0.4 { continue }
+        g.picks[n] = Pick { p: vec(x, y + 0.35, z), kind, wait: 0.0, once: 0 }
+        n += 1
+    }
+}
+pub fn picks_move(mut g: Game) {
+    for i in 0..PICKS {
+        if g.picks[i].kind == 0 { continue }
+        if g.picks[i].wait > 0.0 { g.picks[i].wait -= g.dt; continue }
+        let q = g.picks[i]
+        if g.hero.p.add(vec(0.0, 0.5, 0.0)).distance(q.p) > 1.05 { continue }
+        if q.kind == COCONUT {
+            if g.hero.nuts >= 9 { continue }
+            g.hero.nuts += 1; sound(mut g, 9, q.p, 0.8)
+        } else if q.kind == BANANA_BUNCH {
+            if g.hero.bananas >= 9 { continue }
+            g.hero.bananas += 1; sound(mut g, 10, q.p, 0.8); toast(mut g, 1, 3)
+        } else {
+            if g.hero.hearts >= 3 { continue }
+            g.hero.hearts += 1; sound(mut g, 23, q.p, 0.9); toast(mut g, 2, 2)
+        }
+        g.picks[i].wait = if q.kind == COCONUT { 25.0 } else { 70.0 }
+        burst(mut g, 3, 6, q.p, 1.6, 2.0, 0.5, 0.24, 0xfff0a0)
+    }
+}

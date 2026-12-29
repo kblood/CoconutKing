@@ -1,0 +1,1222 @@
+/// Every sound in the game, made from sums and noise. 32000 samples a second, one channel, -1..1.
+///
+/// Sound effects are short and start and end at zero. Music and ambience are loops: every note or
+/// sound that rings past the end is wrapped to the beginning, and periodic parts use whole cycles per loop.
+namespace game
+
+/// Entry point: the sound with this number, as mono samples at 32000 a second.
+pub fn sound_build(id: u32) -> Vec<f32> {
+    match id {
+        0 => snd_grass(),
+        1 => snd_stone(),
+        2 => snd_jump(),
+        3 => snd_land(),
+        4 => snd_throw(),
+        5 => snd_coconut_hit(),
+        6 => snd_coconut_monkey(),
+        7 => snd_chatter(),
+        8 => snd_laugh(),
+        9 => snd_pick_coconut(),
+        10 => snd_pick_banana(),
+        11 => snd_fanfare_treasure(),
+        12 => snd_fanfare_idol(),
+        13 => snd_hurt(),
+        14 => snd_dig(),
+        15 => snd_dart(),
+        16 => snd_spikes(),
+        17 => snd_plate(),
+        18 => snd_gate(),
+        19 => snd_boulder_loop(),
+        20 => snd_waterfall_loop(),
+        21 => snd_splash(),
+        22 => snd_creak(),
+        23 => snd_heart(),
+        24 => snd_checkpoint(),
+        25 => snd_click(),
+        26 => snd_firework(),
+        27 => snd_crumble(),
+        28 => snd_bird(),
+        29 => snd_parrot(),
+        40 => snd_amb_jungle(),
+        41 => snd_mus_calm(),
+        42 => snd_mus_danger(),
+        43 => snd_mus_temple(),
+        44 => snd_mus_party(),
+        _ => [],
+    }
+}
+
+// ---------------------------------------------------------------- kit: numbers, noise, mixing
+
+/// Seconds to samples.
+priv fn snd_n(sec: f32) -> u64 { (sec * 32000.0).to_u64() }
+
+/// A sine with the phase in turns (any value). Bhaskara's rational approximation: no table, no sin call.
+priv fn snd_sin(p: f32) -> f32 {
+    let f = p - std.f32.floor(p)
+    let u = if f < 0.5 { f * 2.0 } else { (f - 0.5) * 2.0 }
+    let q = u * (1.0 - u)
+    let s = 16.0 * q / (5.0 - 4.0 * q)
+    if f < 0.5 { s } else { 0.0 - s }
+}
+
+/// Phase in turns of sample i for a loop of n samples that holds `cyc` whole cycles. Exact, no drift.
+priv fn snd_lph(i: u64, cyc: u64, n: u64) -> f32 { ((i * cyc) % n).to_f32() / n.to_f32() }
+
+/// Next state of the noise generator (LCG).
+priv fn snd_rand(s: u32) -> u32 { s.wrapping_mul(1664525).wrapping_add(1013904223) }
+
+/// White noise from a state, -1..1.
+priv fn snd_nz(s: u32) -> f32 { (s >> 8).to_f32() / 8388608.0 - 1.0 }
+
+/// A list of n zeros.
+priv fn snd_zeros(n: u64) -> Vec<f32> {
+    let v: Vec<f32> = []
+    for i in 0..n { v.push(0.0) }
+    v
+}
+
+/// White noise of n samples, for loops that filter it in two laps.
+priv fn snd_noise_buf(n: u64) -> Vec<f32> {
+    let v = snd_zeros(n)
+    let seed = 99u32
+    for i in 0..n {
+        seed = snd_rand(seed)
+        v[i] = snd_nz(seed)
+    }
+    v
+}
+
+/// One-pole lowpass over a loop of noise, run through two laps so the filter state is the loop's own.
+/// Seamless: the output starts where the input ends.
+priv fn snd_lp_loop(noise: Vec<f32>, g: f32) -> Vec<f32> {
+    let n = noise.len()
+    let v = snd_zeros(n)
+    let lo = 0.0f32
+    for k in 0..(2 * n) {
+        let i = k % n
+        lo = lo + g * (noise[i] - lo)
+        if k >= n { v[k - n] = lo }
+    }
+    v
+}
+
+/// Adds src into out at sample `at`. With wrap, the tail goes around to the start (loops).
+/// The last 10 ms of every voice fade to zero, so a voice cut at its length never clicks.
+priv fn snd_add(mut out: Vec<f32>, src: Vec<f32>, at: u64, gain: f32, wrap: bool) {
+    let n = out.len()
+    let m = src.len()
+    for j in 0..m {
+        let f = if j + 320 >= m { (m - j).to_f32() / 320.0 } else { 1.0 }
+        let x = src[j] * gain * f
+        if wrap {
+            let i = (at + j) % n
+            out[i] = out[i] + x
+        } else if at + j < n {
+            out[at + j] = out[at + j] + x
+        }
+    }
+}
+
+/// Sets the peak to `peak`, fades in over fi samples and out over fo samples (both end at exactly 0).
+priv fn snd_finish(mut out: Vec<f32>, peak: f32, fi: u64, fo: u64) {
+    let n = out.len()
+    let pk = 0.000001f32
+    for i in 0..n {
+        let a = std.f32.abs(out[i])
+        if a > pk { pk = a }
+    }
+    let g = peak / pk
+    for i in 0..n { out[i] = out[i] * g }
+    for i in 0..fi { out[i] = out[i] * (i.to_f32() / fi.to_f32()) }
+    for j in 0..fo {
+        let i = n - 1 - j
+        out[i] = out[i] * (j.to_f32() / fo.to_f32())
+    }
+}
+
+/// Echo: three taps, each one delay later and fb times quieter. Wrapped for loops.
+priv fn snd_echo(mut out: Vec<f32>, d: u64, fb: f32, wrap: bool) {
+    let src = out.clone()
+    let n = src.len()
+    for i in 0..n {
+        let g = fb
+        let back = d
+        for k in 0..3u64 {
+            if wrap {
+                let j = (i + n - back % n) % n
+                out[i] = out[i] + src[j] * g
+            } else if i >= back {
+                out[i] = out[i] + src[i - back] * g
+            }
+            g = g * fb
+            back = back + d
+        }
+    }
+}
+
+/// Midi note number to Hz (A4 = 69 = 440 Hz).
+priv fn snd_hz(midi: f32) -> f32 { 440.0 * std.f32.pow(2.0, (midi - 69.0) / 12.0) }
+
+// ---------------------------------------------------------------- kit: instruments (each returns its own tail)
+
+/// Marimba: a struck bar. Fundamental, a quick 4th partial, a little 3rd.
+priv fn snd_v_marimba(hz: f32, dur: f32, vel: f32) -> Vec<f32> {
+    let n = snd_n(dur)
+    let out: Vec<f32> = []
+    let k1 = std.f32.exp(0.0 - 1.0 / (0.30 * 32000.0))
+    let k2 = std.f32.exp(0.0 - 1.0 / (0.06 * 32000.0))
+    let ph = 0.0f32
+    let e1 = 1.0f32
+    let e2 = 1.0f32
+    for i in 0..n {
+        ph = ph + hz / 32000.0
+        if ph >= 1.0 { ph = ph - 1.0 }
+        let a = if i < 96 { i.to_f32() / 96.0 } else { 1.0 }
+        let s = snd_sin(ph) * e1 + 0.30 * snd_sin(ph * 4.0) * e2 + 0.10 * snd_sin(ph * 3.0) * e2
+        out.push(s * a * vel)
+        e1 = e1 * k1
+        e2 = e2 * k2
+    }
+    out
+}
+
+/// Wooden flute: breathy sine with a 2nd harmonic, 5.5 Hz vibrato, soft breath noise.
+priv fn snd_v_flute(hz: f32, dur: f32, vel: f32) -> Vec<f32> {
+    let n = snd_n(dur)
+    let out: Vec<f32> = []
+    let ph = 0.0f32
+    let vib = 0.0f32
+    let seed = 12345u32
+    let lo = 0.0f32
+    for i in 0..n {
+        let t = i.to_f32() / 32000.0
+        vib = vib + 5.5 / 32000.0
+        if vib >= 1.0 { vib = vib - 1.0 }
+        let f = hz * (1.0 + 0.006 * snd_sin(vib))
+        ph = ph + f / 32000.0
+        if ph >= 1.0 { ph = ph - 1.0 }
+        seed = snd_rand(seed)
+        lo = lo + 0.2 * (snd_nz(seed) - lo)
+        let tone = snd_sin(ph) + 0.25 * snd_sin(ph * 2.0) + 0.08 * snd_sin(ph * 3.0)
+        let att = if t < 0.06 { t / 0.06 } else { 1.0 }
+        let rel = if t > dur - 0.1 { (dur - t) / 0.1 } else { 1.0 }
+        out.push((tone * 0.8 + lo * 0.25) * att * rel * vel)
+    }
+    out
+}
+
+/// Hand drum: a sine that drops from f0 to f1, plus a slap of noise at the start.
+priv fn snd_v_drum(f0: f32, f1: f32, dur: f32, vel: f32) -> Vec<f32> {
+    let n = snd_n(dur)
+    let out: Vec<f32> = []
+    let kp = std.f32.exp(0.0 - 1.0 / (0.045 * 32000.0))
+    let ka = std.f32.exp(0.0 - 1.0 / (0.30 * 32000.0))
+    let kn = std.f32.exp(0.0 - 1.0 / (0.008 * 32000.0))
+    let d = f0 - f1
+    let ph = 0.0f32
+    let amp = 1.0f32
+    let ne = 1.0f32
+    let seed = 777u32
+    let lo = 0.0f32
+    for i in 0..n {
+        let f = f1 + d
+        ph = ph + f / 32000.0
+        if ph >= 1.0 { ph = ph - 1.0 }
+        d = d * kp
+        seed = snd_rand(seed)
+        lo = lo + 0.25 * (snd_nz(seed) - lo)
+        let a = if i < 32 { i.to_f32() / 32.0 } else { 1.0 }
+        out.push((snd_sin(ph) * amp + 0.5 * lo * ne) * a * vel)
+        amp = amp * ka
+        ne = ne * kn
+    }
+    out
+}
+
+/// Shaker: high-passed noise with a short decay.
+priv fn snd_v_shaker(dur: f32, vel: f32) -> Vec<f32> {
+    let n = snd_n(dur)
+    let out: Vec<f32> = []
+    let seed = 4242u32
+    let lo = 0.0f32
+    let amp = 1.0f32
+    let ka = std.f32.exp(0.0 - 1.0 / (0.04 * 32000.0))
+    for i in 0..n {
+        seed = snd_rand(seed)
+        let x = snd_nz(seed)
+        lo = lo + 0.35 * (x - lo)
+        let a = if i < 32 { i.to_f32() / 32.0 } else { 1.0 }
+        out.push((x - lo) * amp * a * vel)
+        amp = amp * ka
+    }
+    out
+}
+
+/// Plucked bass: a saw through a lowpass, decaying.
+priv fn snd_v_bass(hz: f32, dur: f32, vel: f32) -> Vec<f32> {
+    let n = snd_n(dur)
+    let out: Vec<f32> = []
+    let ph = 0.0f32
+    let lo = 0.0f32
+    let amp = 1.0f32
+    let ka = std.f32.exp(0.0 - 1.0 / (0.30 * 32000.0))
+    let g = 0.12f32
+    for i in 0..n {
+        ph = ph + hz / 32000.0
+        if ph >= 1.0 { ph = ph - 1.0 }
+        let saw = 2.0 * ph - 1.0
+        lo = lo + g * (saw - lo)
+        let a = if i < 48 { i.to_f32() / 48.0 } else { 1.0 }
+        out.push(lo * amp * a * vel)
+        amp = amp * ka
+    }
+    out
+}
+
+/// Brass stab: two detuned saws through a lowpass; quick attack, short release.
+priv fn snd_v_brass(hz: f32, dur: f32, vel: f32) -> Vec<f32> {
+    let n = snd_n(dur)
+    let out: Vec<f32> = []
+    let p1 = 0.0f32
+    let p2 = 0.0f32
+    let lo = 0.0f32
+    for i in 0..n {
+        p1 = p1 + hz / 32000.0
+        if p1 >= 1.0 { p1 = p1 - 1.0 }
+        p2 = p2 + hz * 1.006 / 32000.0
+        if p2 >= 1.0 { p2 = p2 - 1.0 }
+        let saw = (2.0 * p1 - 1.0) + (2.0 * p2 - 1.0)
+        lo = lo + 0.1 * (saw - lo)
+        let t = i.to_f32() / 32000.0
+        let att = if t < 0.025 { t / 0.025 } else { 1.0 }
+        let rel = if t > dur - 0.06 { (dur - t) / 0.06 } else { 1.0 }
+        out.push(lo * 0.5 * att * rel * vel)
+    }
+    out
+}
+
+/// Choir-like pad: three slightly detuned voices with a soft 2nd and 3rd harmonic. Slow in and out.
+priv fn snd_v_pad(hz: f32, dur: f32, vel: f32) -> Vec<f32> {
+    let n = snd_n(dur)
+    let out: Vec<f32> = []
+    let p1 = 0.0f32
+    let p2 = 0.0f32
+    let p3 = 0.0f32
+    for i in 0..n {
+        p1 = p1 + hz / 32000.0
+        if p1 >= 1.0 { p1 = p1 - 1.0 }
+        p2 = p2 + hz * 1.004 / 32000.0
+        if p2 >= 1.0 { p2 = p2 - 1.0 }
+        p3 = p3 + hz * 0.996 / 32000.0
+        if p3 >= 1.0 { p3 = p3 - 1.0 }
+        let s = snd_sin(p1) + 0.5 * snd_sin(p1 * 2.0) + 0.25 * snd_sin(p1 * 3.0)
+        let s2 = snd_sin(p2) + 0.5 * snd_sin(p2 * 2.0) + 0.25 * snd_sin(p2 * 3.0)
+        let t = i.to_f32() / 32000.0
+        let att = if t < 0.25 { t / 0.25 } else { 1.0 }
+        let rel = if t > dur - 0.4 { (dur - t) / 0.4 } else { 1.0 }
+        out.push((s + s2) * 0.3 * att * rel * vel)
+    }
+    out
+}
+
+/// A struck wooden or metal body with three modes. The ratios and decay times say which material.
+priv fn snd_v_modal(hz: f32, dur: f32, vel: f32, r2: f32, r3: f32, t1: f32, t2: f32, t3: f32) -> Vec<f32> {
+    let n = snd_n(dur)
+    let out: Vec<f32> = []
+    let k1 = std.f32.exp(0.0 - 1.0 / (t1 * 32000.0))
+    let k2 = std.f32.exp(0.0 - 1.0 / (t2 * 32000.0))
+    let k3 = std.f32.exp(0.0 - 1.0 / (t3 * 32000.0))
+    let p1 = 0.0f32
+    let p2 = 0.0f32
+    let p3 = 0.0f32
+    let e1 = 1.0f32
+    let e2 = 1.0f32
+    let e3 = 1.0f32
+    for i in 0..n {
+        let drop = 1.0 + 0.04 * e3
+        p1 = p1 + hz * drop / 32000.0
+        if p1 >= 1.0 { p1 = p1 - 1.0 }
+        p2 = p2 + hz * r2 * drop / 32000.0
+        if p2 >= 1.0 { p2 = p2 - 1.0 }
+        p3 = p3 + hz * r3 * drop / 32000.0
+        if p3 >= 1.0 { p3 = p3 - 1.0 }
+        let a = if i < 16 { i.to_f32() / 16.0 } else { 1.0 }
+        out.push((snd_sin(p1) * e1 + 0.35 * snd_sin(p2) * e2 + 0.2 * snd_sin(p3) * e3) * a * vel)
+        e1 = e1 * k1
+        e2 = e2 * k2
+        e3 = e3 * k3
+    }
+    out
+}
+
+/// Wooden block knock.
+priv fn snd_v_wood(hz: f32, dur: f32, vel: f32) -> Vec<f32> { snd_v_modal(hz, dur, vel, 2.0, 3.0, 0.08, 0.04, 0.02) }
+
+/// Bell or glass chime.
+priv fn snd_v_chime(hz: f32, dur: f32, vel: f32) -> Vec<f32> { snd_v_modal(hz, dur, vel, 2.76, 5.4, 0.9, 0.3, 0.1) }
+
+/// A sine that sweeps linearly from f0 to f1 over the length, with a quick attack and release.
+priv fn snd_v_sweep(f0: f32, f1: f32, dur: f32, vel: f32) -> Vec<f32> {
+    let n = snd_n(dur)
+    let out: Vec<f32> = []
+    let ph = 0.0f32
+    for i in 0..n {
+        let t = i.to_f32() / n.to_f32()
+        let f = f0 + (f1 - f0) * t
+        ph = ph + f / 32000.0
+        if ph >= 1.0 { ph = ph - 1.0 }
+        let a = if i < 128 { i.to_f32() / 128.0 } else { 1.0 }
+        let r = if t > 0.7 { (1.0 - t) / 0.3 } else { 1.0 }
+        out.push(snd_sin(ph) * a * r * vel)
+    }
+    out
+}
+
+/// Voiced sound through three formant resonators (parallel). The source is a sawtooth whose pitch
+/// goes from f0a to f0b. Formants are in Hz; bandwidths are fixed. Mixed into out at sample `at`.
+priv fn snd_vowel(mut out: Vec<f32>, at: u64, dur: f32, f0a: f32, f0b: f32, f1: f32, f2: f32, f3: f32, amp: f32) {
+    let n = snd_n(dur)
+    let r1 = std.f32.exp(0.0 - 3.14159 * 90.0 / 32000.0)
+    let r2 = std.f32.exp(0.0 - 3.14159 * 120.0 / 32000.0)
+    let r3 = std.f32.exp(0.0 - 3.14159 * 160.0 / 32000.0)
+    let c1 = 2.0 * r1 * snd_sin(f1 / 32000.0 + 0.25)
+    let c2 = 2.0 * r2 * snd_sin(f2 / 32000.0 + 0.25)
+    let c3 = 2.0 * r3 * snd_sin(f3 / 32000.0 + 0.25)
+    let q1 = r1 * r1
+    let q2 = r2 * r2
+    let q3 = r3 * r3
+    let p1 = 0.0f32
+    let pp1 = 0.0f32
+    let p2 = 0.0f32
+    let pp2 = 0.0f32
+    let p3 = 0.0f32
+    let pp3 = 0.0f32
+    let ph = 0.0f32
+    let nmax = out.len()
+    for i in 0..n {
+        let t = i.to_f32() / n.to_f32()
+        let f0 = f0a + (f0b - f0a) * t
+        ph = ph + f0 / 32000.0
+        if ph >= 1.0 { ph = ph - 1.0 }
+        let x = 2.0 * ph - 1.0
+        let y1 = x * (1.0 - r1) + c1 * p1 - q1 * pp1
+        pp1 = p1
+        p1 = y1
+        let y2 = x * (1.0 - r2) + c2 * p2 - q2 * pp2
+        pp2 = p2
+        p2 = y2
+        let y3 = x * (1.0 - r3) + c3 * p3 - q3 * pp3
+        pp3 = p3
+        p3 = y3
+        let s = y1 + 0.5 * y2 + 0.25 * y3
+        let env = if t < 0.1 { t / 0.1 } else if t > 0.8 { (1.0 - t) / 0.2 } else { 1.0 }
+        let idx = at + i
+        if idx < nmax { out[idx] = out[idx] + s * env * amp }
+    }
+}
+
+/// Makes a note of a melody or bass line: instrument 0 marimba, 1 flute, 2 bass, 3 brass, 4 pad, 5 chime.
+/// `at` and `len` are seconds; the note is wrapped into a loop of out.
+priv fn snd_note(mut out: Vec<f32>, inst: u32, at: f32, len: f32, midi: f32, vel: f32, wrap: bool) {
+    let hz = snd_hz(midi)
+    let v = if inst == 0 {
+        snd_v_marimba(hz, len + 0.8, vel)
+    } else if inst == 1 {
+        snd_v_flute(hz, len, vel)
+    } else if inst == 2 {
+        snd_v_bass(hz, len + 0.4, vel)
+    } else if inst == 3 {
+        snd_v_brass(hz, len, vel)
+    } else if inst == 4 {
+        snd_v_pad(hz, len + 0.4, vel)
+    } else {
+        snd_v_chime(hz, len + 1.0, vel)
+    }
+    snd_add(mut out, v, snd_n(at), 1.0, wrap)
+}
+
+/// Shaker hit into out (loop-wrapped).
+priv fn snd_shake(mut out: Vec<f32>, at: f32, vel: f32) {
+    snd_add(mut out, snd_v_shaker(0.09, vel), snd_n(at), 1.0, true)
+}
+
+/// Hand-drum hit into out (loop-wrapped).
+priv fn snd_drum_hit(mut out: Vec<f32>, at: f32, f0: f32, f1: f32, dur: f32, vel: f32) {
+    snd_add(mut out, snd_v_drum(f0, f1, dur, vel), snd_n(at), 1.0, true)
+}
+
+// ---------------------------------------------------------------- sound effects (0..29)
+
+/// 0 footstep in grass: soft noise, darkened, 0.12 s.
+priv fn snd_grass() -> Vec<f32> {
+    let n = snd_n(0.12)
+    let out: Vec<f32> = []
+    let seed = 11u32
+    let lo = 0.0f32
+    let amp = 1.0f32
+    let ka = std.f32.exp(0.0 - 1.0 / (0.03 * 32000.0))
+    for i in 0..n {
+        seed = snd_rand(seed)
+        lo = lo + 0.2 * (snd_nz(seed) - lo)
+        out.push(lo * amp * 3.0)
+        amp = amp * ka
+    }
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 1 footstep on stone: bright click of noise with a short low thump, 0.12 s.
+priv fn snd_stone() -> Vec<f32> {
+    let n = snd_n(0.12)
+    let out: Vec<f32> = []
+    let seed = 13u32
+    let lo = 0.0f32
+    let ph = 0.0f32
+    let amp = 1.0f32
+    let ka = std.f32.exp(0.0 - 1.0 / (0.02 * 32000.0))
+    for i in 0..n {
+        seed = snd_rand(seed)
+        let x = snd_nz(seed)
+        lo = lo + 0.5 * (x - lo)
+        ph = ph + 110.0 / 32000.0
+        if ph >= 1.0 { ph = ph - 1.0 }
+        out.push((1.2 * (x - lo) + 0.8 * snd_sin(ph)) * amp)
+        amp = amp * ka
+    }
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 2 jump: a rising airy whoosh, with a wooden boing on top (pitch 180 to 420 Hz). 0.5 s.
+priv fn snd_jump() -> Vec<f32> {
+    let n = snd_n(0.5)
+    let out: Vec<f32> = []
+    let seed = 21u32
+    let lo = 0.0f32
+    let bp = 0.0f32
+    let ph = 0.0f32
+    let eb = 1.0f32
+    let kb = std.f32.exp(0.0 - 1.0 / (0.08 * 32000.0))
+    for i in 0..n {
+        let t = i.to_f32() / 32000.0
+        let fc = 300.0 + 1500.0 * t / 0.5
+        let f = 6.2832 * fc / 32000.0
+        seed = snd_rand(seed)
+        let x = snd_nz(seed)
+        let hi = x - lo - 0.7 * bp
+        bp = bp + f * hi
+        lo = lo + f * bp
+        let env = if t < 0.1 { t / 0.1 } else { 1.0 - (t - 0.1) / 0.4 }
+        let k = if t < 0.12 { t / 0.12 } else { 1.0 }
+        ph = ph + (180.0 + 240.0 * k) / 32000.0
+        if ph >= 1.0 { ph = ph - 1.0 }
+        out.push(bp * 1.5 * env + (snd_sin(ph) + 0.4 * snd_sin(ph * 2.0)) * eb * 1.0)
+        eb = eb * kb
+    }
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 3 land: a low thud with a tick of noise, 0.3 s.
+priv fn snd_land() -> Vec<f32> {
+    let out = snd_v_drum(190.0, 80.0, 0.3, 0.9)
+    let n = out.len()
+    let seed = 31u32
+    let lo = 0.0f32
+    for i in 0..n {
+        seed = snd_rand(seed)
+        lo = lo + 0.2 * (snd_nz(seed) - lo)
+        if i < 800 { out[i] = out[i] + (snd_nz(seed) - lo) * 0.5 * (1.0 - i.to_f32() / 800.0) }
+    }
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 4 throw: a whoosh with a band that rises and then fades, 0.5 s.
+priv fn snd_throw() -> Vec<f32> {
+    let n = snd_n(0.5)
+    let out: Vec<f32> = []
+    let seed = 41u32
+    let lo = 0.0f32
+    let bp = 0.0f32
+    for i in 0..n {
+        let t = i.to_f32() / 32000.0
+        let fc = 400.0 + 2200.0 * t / 0.5
+        let f = 6.2832 * fc / 32000.0
+        seed = snd_rand(seed)
+        let x = snd_nz(seed)
+        let hi = x - lo - 0.5 * bp
+        bp = bp + f * hi
+        lo = lo + f * bp
+        let env = if t < 0.1 { t / 0.1 } else { 1.0 - (t - 0.1) / 0.4 }
+        out.push(bp * 2.0 * env)
+    }
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 5 coconut hits (hollow "tok"): a wood block at 480 Hz with a quick drop, 0.25 s.
+priv fn snd_coconut_hit() -> Vec<f32> {
+    let out = snd_v_wood(480.0, 0.25, 0.9)
+    let n = out.len()
+    let seed = 51u32
+    for i in 0..n {
+        seed = snd_rand(seed)
+        if i < 96 { out[i] = out[i] + snd_nz(seed) * 0.4 * (1.0 - i.to_f32() / 96.0) }
+    }
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 6 coconut hits a monkey: the tok, then a funny squeak (two quick sweeps with a wobble), 0.45 s.
+priv fn snd_coconut_monkey() -> Vec<f32> {
+    let n = snd_n(0.45)
+    let out = snd_zeros(n)
+    snd_add(mut out, snd_v_wood(480.0, 0.25, 0.9), 0, 1.0, false)
+    snd_vowel(mut out, snd_n(0.05), 0.14, 1100.0, 1700.0, 270.0, 2290.0, 3010.0, 0.4)
+    snd_vowel(mut out, snd_n(0.22), 0.16, 1700.0, 1050.0, 270.0, 2290.0, 3010.0, 0.4)
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 7 monkey chatter "oo-oo-aa-aa": four formant syllables with a bobbing pitch, 0.9 s.
+priv fn snd_chatter() -> Vec<f32> {
+    let out = snd_zeros(snd_n(0.9))
+    snd_vowel(mut out, snd_n(0.0), 0.2, 430.0, 380.0, 300.0, 870.0, 2240.0, 1.0)
+    snd_vowel(mut out, snd_n(0.25), 0.2, 440.0, 400.0, 300.0, 870.0, 2240.0, 1.0)
+    snd_vowel(mut out, snd_n(0.5), 0.18, 470.0, 410.0, 730.0, 1090.0, 2440.0, 1.0)
+    snd_vowel(mut out, snd_n(0.72), 0.18, 500.0, 420.0, 730.0, 1090.0, 2440.0, 1.0)
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 8 happy monkey laugh: four bouncy "ha"s with falling pitch, 0.7 s.
+priv fn snd_laugh() -> Vec<f32> {
+    let out = snd_zeros(snd_n(0.7))
+    snd_vowel(mut out, snd_n(0.0), 0.11, 560.0, 420.0, 730.0, 1090.0, 2440.0, 1.0)
+    snd_vowel(mut out, snd_n(0.14), 0.11, 540.0, 400.0, 730.0, 1090.0, 2440.0, 1.0)
+    snd_vowel(mut out, snd_n(0.28), 0.11, 520.0, 380.0, 730.0, 1090.0, 2440.0, 1.0)
+    snd_vowel(mut out, snd_n(0.42), 0.2, 500.0, 340.0, 730.0, 1090.0, 2440.0, 0.8)
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 9 pick up coconut: two bright marimba notes going up, 0.45 s.
+priv fn snd_pick_coconut() -> Vec<f32> {
+    let out = snd_zeros(snd_n(0.45))
+    snd_add(mut out, snd_v_marimba(659.0, 0.4, 0.8), 0, 1.0, false)
+    snd_add(mut out, snd_v_marimba(988.0, 0.35, 0.7), snd_n(0.1), 1.0, false)
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 10 pick up banana: two quick high pings, a little bounce, 0.3 s.
+priv fn snd_pick_banana() -> Vec<f32> {
+    let out = snd_zeros(snd_n(0.3))
+    snd_add(mut out, snd_v_sweep(900.0, 1100.0, 0.05, 0.6), 0, 1.0, false)
+    snd_add(mut out, snd_v_marimba(1319.0, 0.2, 0.7), snd_n(0.06), 1.0, false)
+    snd_add(mut out, snd_v_marimba(1760.0, 0.2, 0.6), snd_n(0.13), 1.0, false)
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 11 treasure fanfare, 2 s: a triumphant C major run on marimba and flute.
+priv fn snd_fanfare_treasure() -> Vec<f32> {
+    let out = snd_zeros(snd_n(2.0))
+    for (t, l, p) in [(0.0f32, 0.2f32, 72.0f32), (0.2, 0.2, 76.0), (0.4, 0.2, 79.0), (0.6, 0.35, 84.0), (1.0, 0.25, 84.0), (1.25, 0.7, 88.0)] {
+        snd_note(mut out, 0, t, l, p, 0.7, false)
+    }
+    for (t, l, p) in [(1.0f32, 0.45f32, 79.0f32), (1.5, 0.45, 84.0)] {
+        snd_note(mut out, 1, t, l, p, 0.6, false)
+    }
+    snd_note(mut out, 3, 0.0, 0.3, 60.0, 0.35, false)
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 12 idol fanfare, 3.5 s: a bigger chord ride (C G Am F C) with choir pads, brass stabs and a marimba run.
+priv fn snd_fanfare_idol() -> Vec<f32> {
+    let out = snd_zeros(snd_n(3.5))
+    let roots = [60.0f32, 55.0, 57.0, 53.0]
+    for c in 0..4u64 {
+        let t = c.to_f32() * 0.875
+        let r = roots[c]
+        snd_note(mut out, 4, t, 1.6, r, 0.35, false)
+        snd_note(mut out, 4, t, 1.6, r + 4.0, 0.3, false)
+        snd_note(mut out, 4, t, 1.6, r + 7.0, 0.3, false)
+        snd_vowel(mut out, snd_n(t), 1.6, snd_hz(r + 4.0), snd_hz(r + 4.0) * 1.004, 730.0, 1090.0, 2440.0, 0.12)
+        snd_vowel(mut out, snd_n(t), 1.6, snd_hz(r + 7.0), snd_hz(r + 7.0) * 0.996, 730.0, 1090.0, 2440.0, 0.1)
+        snd_note(mut out, 3, t, 0.5, r - 12.0, 0.55, false)
+    }
+    snd_note(mut out, 4, 3.0, 0.5, 60.0, 0.4, false)
+    snd_note(mut out, 4, 3.0, 0.5, 64.0, 0.35, false)
+    snd_note(mut out, 4, 3.0, 0.5, 67.0, 0.35, false)
+    for (t, p) in [(2.7f32, 72.0f32), (2.8, 76.0), (2.9, 79.0), (3.0, 84.0)] {
+        snd_note(mut out, 0, t, 0.2, p, 0.6, false)
+    }
+    snd_note(mut out, 1, 2.0, 0.9, 79.0, 0.5, false)
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 13 hurt: a falling squeal, 0.35 s.
+priv fn snd_hurt() -> Vec<f32> {
+    let out = snd_v_sweep(600.0, 220.0, 0.3, 0.9)
+    let n = out.len()
+    for i in 0..n { out[i] = out[i] * (1.0 - 0.5 * i.to_f32() / n.to_f32()) }
+    let seed = 131u32
+    for i in 0..n {
+        seed = snd_rand(seed)
+        let t = i.to_f32() / 32000.0
+        out[i] = out[i] + snd_nz(seed) * 0.12 * (1.0 - t / 0.35)
+    }
+    snd_finish(mut out, 0.8, 16, 640)
+    out
+}
+
+/// 14 dig in earth: rhythmic scrapes of band-passed noise and a dull thump, 0.6 s.
+priv fn snd_dig() -> Vec<f32> {
+    let n = snd_n(0.6)
+    let out: Vec<f32> = []
+    let seed = 141u32
+    let lo = 0.0f32
+    let bp = 0.0f32
+    let f = 6.2832 * 600.0 / 32000.0
+    for i in 0..n {
+        let t = i.to_f32() / 32000.0
+        seed = snd_rand(seed)
+        let x = snd_nz(seed)
+        let hi = x - lo - 0.5 * bp
+        bp = bp + f * hi
+        lo = lo + f * bp
+        let pulse = 0.5 + 0.5 * snd_sin(t * 12.0)
+        let env = if t < 0.6 { 1.0 - t / 0.6 } else { 0.0 }
+        out.push(bp * 3.0 * pulse * env)
+    }
+    snd_add(mut out, snd_v_drum(90.0, 60.0, 0.15, 0.8), 0, 1.0, false)
+    snd_add(mut out, snd_v_drum(90.0, 60.0, 0.15, 0.8), snd_n(0.3), 1.0, false)
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 15 dart shot: a fast swish of noise going from bright to dull, plus a short "thwip", 0.25 s.
+priv fn snd_dart() -> Vec<f32> {
+    let n = snd_n(0.25)
+    let out: Vec<f32> = []
+    let seed = 151u32
+    let lo = 0.0f32
+    for i in 0..n {
+        let t = i.to_f32() / 32000.0
+        let g = 0.3 - 0.25 * t / 0.25
+        seed = snd_rand(seed)
+        let x = snd_nz(seed)
+        lo = lo + g * (x - lo)
+        let env = if t < 0.01 { t / 0.01 } else { 1.0 - t / 0.25 }
+        out.push(lo * 3.0 * env)
+    }
+    snd_add(mut out, snd_v_sweep(1400.0, 600.0, 0.12, 0.5), 0, 1.0, false)
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 16 spikes out: a metal scrape with a ringing inharmonic pair and a rattle, 0.6 s.
+priv fn snd_spikes() -> Vec<f32> {
+    let n = snd_n(0.6)
+    let out: Vec<f32> = []
+    let seed = 161u32
+    let bp = 0.0f32
+    let lo = 0.0f32
+    let ph1 = 0.0f32
+    let ph2 = 0.0f32
+    let f = 6.2832 * 2500.0 / 32000.0
+    for i in 0..n {
+        let t = i.to_f32() / 32000.0
+        seed = snd_rand(seed)
+        let x = snd_nz(seed)
+        let hi = x - lo - 0.15 * bp
+        bp = bp + f * hi
+        lo = lo + f * bp
+        ph1 = ph1 + 1234.0 / 32000.0
+        if ph1 >= 1.0 { ph1 = ph1 - 1.0 }
+        ph2 = ph2 + 1890.0 / 32000.0
+        if ph2 >= 1.0 { ph2 = ph2 - 1.0 }
+        let rattle = 0.6 + 0.4 * snd_sin(t * 60.0)
+        let att = if t < 0.02 { t / 0.02 } else { 1.0 }
+        let decay = std.f32.exp(0.0 - t / 0.25)
+        out.push((bp * 2.5 * rattle + (snd_sin(ph1) + snd_sin(ph2)) * 0.25 * decay) * att * (1.0 - t / 0.6))
+    }
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 17 stone plate: a sharp click, then a grind of noise with a slow wobble and a rumble, 0.7 s.
+priv fn snd_plate() -> Vec<f32> {
+    let n = snd_n(0.7)
+    let out: Vec<f32> = []
+    let seed = 171u32
+    let lo = 0.0f32
+    let ph = 0.0f32
+    let kc = std.f32.exp(0.0 - 1.0 / (0.004 * 32000.0))
+    let ec = 1.0f32
+    for i in 0..n {
+        let t = i.to_f32() / 32000.0
+        seed = snd_rand(seed)
+        let x = snd_nz(seed)
+        lo = lo + 0.05 * (x - lo)
+        ph = ph + 2800.0 / 32000.0
+        if ph >= 1.0 { ph = ph - 1.0 }
+        let click = (snd_sin(ph) + x * 0.5) * ec
+        let grind_env = if t < 0.05 { 0.0 } else if t < 0.2 { (t - 0.05) / 0.15 } else { 1.0 - (t - 0.2) / 0.5 }
+        let wob = 0.5 + 0.5 * snd_sin(t * 25.0)
+        let rumble = snd_sin(t * 70.0) * (1.0 - t / 0.7)
+        out.push(click * 0.8 + lo * 4.0 * grind_env * wob + rumble * 0.4)
+        ec = ec * kc
+    }
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 18 stone gate rumbling open, 3 s: a low rumble that swells, four grinding bursts, and a final thud.
+priv fn snd_gate() -> Vec<f32> {
+    let n = snd_n(3.0)
+    let out: Vec<f32> = []
+    let seed = 181u32
+    let lo = 0.0f32
+    let bp = 0.0f32
+    let ph = 0.0f32
+    let f = 6.2832 * 1200.0 / 32000.0
+    for i in 0..n {
+        let t = i.to_f32() / 32000.0
+        seed = snd_rand(seed)
+        let x = snd_nz(seed)
+        lo = lo + 0.02 * (x - lo)
+        let hi = x - lo - 0.6 * bp
+        bp = bp + f * hi
+        let grind = 0.0f32
+        for k in 0..4u64 {
+            let s0 = 0.5 + 0.6 * k.to_f32()
+            if t > s0 && t < s0 + 0.2 { grind = 1.0 }
+        }
+        let env = if t < 0.3 { t / 0.3 } else if t > 2.4 { (3.0 - t) / 0.6 } else { 1.0 }
+        let sub_hz = 38.0 + 14.0 * t / 3.0
+        ph = ph + sub_hz / 32000.0
+        if ph >= 1.0 { ph = ph - 1.0 }
+        out.push((lo * 12.0 + snd_sin(ph) * 0.6 + bp * 0.8 * grind) * env)
+    }
+    snd_add(mut out, snd_v_drum(70.0, 40.0, 0.35, 0.9), snd_n(2.7), 1.0, false)
+    snd_finish(mut out, 0.8, 64, 320)
+    out
+}
+
+/// 19 boulder rolling: a loop of 2 s. Rumbling noise with a 3 Hz bump and a 55 Hz body tone.
+priv fn snd_boulder_loop() -> Vec<f32> {
+    let n = snd_n(2.0)
+    let noise = snd_noise_buf(n)
+    let rum = snd_lp_loop(noise, 0.05)
+    let out = snd_zeros(n)
+    for i in 0..n {
+        let bump = 0.6 + 0.4 * snd_sin(snd_lph(i, 6, n))
+        let body = snd_sin(snd_lph(i, 110, n)) * 0.5
+        out[i] = rum[i] * 2.5 * bump + body * bump
+    }
+    snd_finish(mut out, 0.8, 0, 0)
+    out
+}
+
+/// 20 waterfall: a loop of 3 s. Body of low noise, bright splash on top that swells, a low roar.
+priv fn snd_waterfall_loop() -> Vec<f32> {
+    let n = snd_n(3.0)
+    let noise = snd_noise_buf(n)
+    let body = snd_lp_loop(noise, 0.15)
+    let bright = snd_lp_loop(noise, 0.3)
+    let out = snd_zeros(n)
+    for i in 0..n {
+        let swell = 0.75 + 0.25 * snd_sin(snd_lph(i, 1, n))
+        let splash = (bright[i] - body[i]) * 0.5
+        out[i] = body[i] * 1.5 + splash * 0.3 * swell + snd_sin(snd_lph(i, 240, n)) * 0.3
+    }
+    snd_finish(mut out, 0.8, 0, 0)
+    out
+}
+
+/// 21 splash: a burst of spray noise and a few bubbles rising, 0.6 s.
+priv fn snd_splash() -> Vec<f32> {
+    let out = snd_zeros(snd_n(0.6))
+    let seed = 211u32
+    let lo = 0.0f32
+    let n = out.len()
+    for i in 0..n {
+        seed = snd_rand(seed)
+        let x = snd_nz(seed)
+        lo = lo + 0.3 * (x - lo)
+        let t = i.to_f32() / 32000.0
+        let env = if t < 0.005 { t / 0.005 } else { std.f32.exp(0.0 - t / 0.12) }
+        out[i] = (x - lo) * env * 1.2
+    }
+    for k in 0..4u64 {
+        let at = 0.08 + 0.1 * k.to_f32()
+        let f0 = 300.0 + 170.0 * k.to_f32()
+        snd_add(mut out, snd_v_sweep(f0, f0 * 2.5, 0.06, 0.45), snd_n(at), 1.0, false)
+    }
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 22 liana creak: a slow wobbling wood tone with noise on top, 0.8 s.
+priv fn snd_creak() -> Vec<f32> {
+    let n = snd_n(0.8)
+    let out: Vec<f32> = []
+    let seed = 221u32
+    let bp = 0.0f32
+    let lo = 0.0f32
+    let ph = 0.0f32
+    let ph2 = 0.0f32
+    let f = 6.2832 * 500.0 / 32000.0
+    for i in 0..n {
+        let t = i.to_f32() / 32000.0
+        seed = snd_rand(seed)
+        let x = snd_nz(seed)
+        let hi = x - lo - 0.5 * bp
+        bp = bp + f * hi
+        lo = lo + f * bp
+        let hz = 150.0 + 60.0 * snd_sin(t * 2.5)
+        ph = ph + hz / 32000.0
+        if ph >= 1.0 { ph = ph - 1.0 }
+        ph2 = ph2 + hz * 1.5 / 32000.0
+        if ph2 >= 1.0 { ph2 = ph2 - 1.0 }
+        let env = if t < 0.05 { t / 0.05 } else { 1.0 - (t - 0.05) / 0.75 }
+        out.push((snd_sin(ph) * 0.8 + snd_sin(ph2) * 0.25 + bp * 0.6 * (0.5 + 0.5 * snd_sin(t * 6.0))) * env)
+    }
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 23 heart pick up: two glassy chimes, the second higher, 0.5 s.
+priv fn snd_heart() -> Vec<f32> {
+    let out = snd_zeros(snd_n(0.5))
+    snd_add(mut out, snd_v_chime(880.0, 0.5, 0.6), 0, 1.0, false)
+    snd_add(mut out, snd_v_chime(1320.0, 0.45, 0.5), snd_n(0.12), 1.0, false)
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 24 checkpoint chime, 1 s: three bells rising to a C major triad.
+priv fn snd_checkpoint() -> Vec<f32> {
+    let out = snd_zeros(snd_n(1.0))
+    snd_add(mut out, snd_v_chime(523.25, 1.0, 0.6), 0, 1.0, false)
+    snd_add(mut out, snd_v_chime(659.25, 0.9, 0.55), snd_n(0.15), 1.0, false)
+    snd_add(mut out, snd_v_chime(783.99, 0.8, 0.5), snd_n(0.3), 1.0, false)
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 25 button click: a tiny noise tick with a bright ping, 0.06 s.
+priv fn snd_click() -> Vec<f32> {
+    let n = snd_n(0.06)
+    let out: Vec<f32> = []
+    let seed = 251u32
+    let ph = 0.0f32
+    let e = 1.0f32
+    let ke = std.f32.exp(0.0 - 1.0 / (0.008 * 32000.0))
+    for i in 0..n {
+        seed = snd_rand(seed)
+        ph = ph + 1800.0 / 32000.0
+        if ph >= 1.0 { ph = ph - 1.0 }
+        let noise = if i < 64 { snd_nz(seed) * 0.6 } else { 0.0 }
+        out.push((snd_sin(ph) + noise) * e)
+        e = e * ke
+    }
+    snd_finish(mut out, 0.8, 4, 320)
+    out
+}
+
+/// 26 firework: a whistling launch (sweep up), a bang with a low burst, and crackle, 2.5 s.
+priv fn snd_firework() -> Vec<f32> {
+    let n = snd_n(2.5)
+    let out: Vec<f32> = []
+    let seed = 261u32
+    let lo = 0.0f32
+    let ph = 0.0f32
+    let bang = 0.0f32
+    let kb = std.f32.exp(0.0 - 1.0 / (0.3 * 32000.0))
+    let crackle = 0.0f32
+    let kc = std.f32.exp(0.0 - 1.0 / (0.01 * 32000.0))
+    for i in 0..n {
+        let t = i.to_f32() / 32000.0
+        seed = snd_rand(seed)
+        let x = snd_nz(seed)
+        let v = 0.0f32
+        if t < 0.9 {
+            let f = 300.0 + 1100.0 * t / 0.9
+            ph = ph + f / 32000.0
+            if ph >= 1.0 { ph = ph - 1.0 }
+            let whistle = 0.5 * (x - lo)
+            lo = lo + 0.2 * (x - lo)
+            let env = if t < 0.02 { t / 0.02 } else { 1.0 }
+            v = (snd_sin(ph) * 0.6 + whistle * 0.3) * env
+        }
+        if t >= 0.9 {
+            if i == snd_n(0.9) { bang = 1.0 }
+            lo = lo + 0.05 * (x - lo)
+            v = v + (x - lo) * 2.0 * bang + snd_sin(t * 180.0) * 0.3 * bang
+            bang = bang * kb
+        }
+        // crackle: random pops after the bang
+        if t > 1.0 && (seed >> 20) % 97 == 0 { crackle = 0.5 * x }
+        v = v + crackle
+        crackle = crackle * kc
+        out.push(v)
+    }
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 27 tile crumbles: many small gritty clicks that thin out, with a rumble under them, 0.9 s.
+priv fn snd_crumble() -> Vec<f32> {
+    let n = snd_n(0.9)
+    let out: Vec<f32> = []
+    let seed = 271u32
+    let lo = 0.0f32
+    let rumble = 0.0f32
+    let kr = std.f32.exp(0.0 - 1.0 / (0.3 * 32000.0))
+    let burst = 0.0f32
+    let kbu = std.f32.exp(0.0 - 1.0 / (0.003 * 32000.0))
+    for i in 0..n {
+        let t = i.to_f32() / 32000.0
+        seed = snd_rand(seed)
+        let x = snd_nz(seed)
+        let density = (1.0 - t / 0.9) * (1.0 - t / 0.9)
+        if (seed >> 16) % 1000 < (density * 40.0).to_u32() { burst = x }
+        lo = lo + 0.05 * (x - lo)
+        rumble = rumble + lo * 0.2 * kr
+        out.push(burst * 1.5 + (x - lo) * 1.5 * (1.0 - t / 0.9) + rumble * 0.05)
+        burst = burst * kbu
+    }
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// A bird chirp: a sine that sweeps from f0 to f1 with a fast 45 Hz warble on the pitch.
+priv fn snd_warble(f0: f32, f1: f32, dur: f32, vel: f32) -> Vec<f32> {
+    let n = snd_n(dur)
+    let out: Vec<f32> = []
+    let ph = 0.0f32
+    let vb = 0.0f32
+    for i in 0..n {
+        let t = i.to_f32() / n.to_f32()
+        let f = f0 + (f1 - f0) * t
+        vb = vb + 45.0 / 32000.0
+        if vb >= 1.0 { vb = vb - 1.0 }
+        ph = ph + f * (1.0 + 0.06 * snd_sin(vb)) / 32000.0
+        if ph >= 1.0 { ph = ph - 1.0 }
+        let a = if i < 128 { i.to_f32() / 128.0 } else { 1.0 }
+        let r = if t > 0.7 { (1.0 - t) / 0.3 } else { 1.0 }
+        out.push(snd_sin(ph) * a * r * vel)
+    }
+    out
+}
+
+/// 28 bird call: two warbled chirps and a short answer, 0.6 s.
+priv fn snd_bird() -> Vec<f32> {
+    let out = snd_zeros(snd_n(0.6))
+    snd_add(mut out, snd_warble(2200.0, 3400.0, 0.14, 0.7), 0, 1.0, false)
+    snd_add(mut out, snd_warble(3400.0, 2600.0, 0.12, 0.7), snd_n(0.18), 1.0, false)
+    snd_add(mut out, snd_warble(2400.0, 3000.0, 0.16, 0.6), snd_n(0.4), 1.0, false)
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+/// 29 parrot squawk: a harsh "ehh" that slides up, then a rougher "kraa" going down, 0.8 s.
+priv fn snd_parrot() -> Vec<f32> {
+    let out = snd_zeros(snd_n(0.8))
+    snd_vowel(mut out, snd_n(0.0), 0.42, 600.0, 1000.0, 500.0, 2000.0, 2600.0, 1.0)
+    snd_vowel(mut out, snd_n(0.44), 0.34, 700.0, 380.0, 730.0, 1090.0, 2440.0, 1.2)
+    snd_finish(mut out, 0.8, 16, 320)
+    out
+}
+
+// ---------------------------------------------------------------- ambience and music loops (40..44)
+
+/// 40 jungle ambience, 16 s: crickets as a gated 4.5 kHz tone, distant bird calls, soft wind. Peak 0.35.
+priv fn snd_amb_jungle() -> Vec<f32> {
+    let n = snd_n(16.0)
+    let noise = snd_noise_buf(n)
+    let wind = snd_lp_loop(noise, 0.02)
+    let out = snd_zeros(n)
+    for i in 0..n {
+        let pulse = 0.5 + 0.5 * snd_sin(snd_lph(i, 128, n))
+        let insect = snd_sin(snd_lph(i, 72000, n)) * pulse * 0.12
+        let swell = 0.6 + 0.4 * snd_sin(snd_lph(i, 1, n))
+        out[i] = insect + wind[i] * 0.6 * swell
+    }
+    snd_add(mut out, snd_warble(2000.0, 2600.0, 0.12, 0.25), snd_n(3.2), 1.0, true)
+    snd_add(mut out, snd_warble(2600.0, 2200.0, 0.10, 0.25), snd_n(3.38), 1.0, true)
+    snd_add(mut out, snd_warble(2800.0, 3300.0, 0.14, 0.2), snd_n(7.9), 1.0, true)
+    snd_add(mut out, snd_warble(3300.0, 2700.0, 0.12, 0.2), snd_n(8.1), 1.0, true)
+    snd_add(mut out, snd_warble(1800.0, 2400.0, 0.2, 0.2), snd_n(12.4), 1.0, true)
+    snd_finish(mut out, 0.35, 0, 0)
+    out
+}
+
+/// Loop helper: a tone with `hz` made to fit a loop of `secs` exactly.
+priv fn snd_loop_hz(hz: f32, secs: f32) -> u64 { (hz * secs + 0.5).to_u64() }
+
+/// Chord tones of mode 0 (calm, I bVII IV V)
+/// and mode 1 (danger, Am F G Em). tone 0 root, 1 third, 2 fifth.
+priv fn snd_chord(mode: u32, c: u64, tone: u64) -> f32 {
+    let roots = if mode == 0 { [48.0f32, 46.0, 41.0, 43.0] } else { [45.0f32, 41.0, 43.0, 40.0] }
+    let third = if mode == 0 { 4.0f32 } else if c == 0 || c == 3 { 3.0f32 } else { 4.0f32 }
+    let root = roots[c]
+    if tone == 0 { root } else if tone == 1 { root + third } else { root + 7.0 }
+}
+
+/// The calm tune, in four phrases of four bars (16 beats each): question (Q), answer (A), a higher
+/// contrasting middle (B), and the question again (Q, ending on the dominant so the loop resolves).
+/// Beats are in the bars' 4/4; the chords are C, Bb, F, G per bar. Shift moves a phrase by semitones.
+priv fn snd_tune_q(mut out: Vec<f32>, start: f32, bt: f32, shift: f32) {
+    for (b, l, p) in [(0.0f32, 1.0f32, 72.0f32), (1.0, 1.0, 76.0), (2.0, 2.0, 79.0), (4.0, 1.0, 77.0), (5.0, 1.0, 74.0), (6.0, 2.0, 70.0), (8.0, 1.0, 69.0), (9.0, 1.0, 72.0), (10.0, 1.0, 76.0), (11.0, 1.0, 72.0), (12.0, 1.0, 71.0), (13.0, 1.0, 74.0), (14.0, 2.0, 79.0)] {
+        snd_note(mut out, 1, start + b * bt, l * bt * 0.95, p + shift, 0.7, true)
+    }
+}
+
+priv fn snd_tune_a(mut out: Vec<f32>, start: f32, bt: f32, shift: f32) {
+    for (b, l, p) in [(0.0f32, 1.0f32, 67.0f32), (1.0, 1.0, 72.0), (2.0, 2.0, 76.0), (4.0, 1.0, 77.0), (5.0, 1.0, 74.0), (6.0, 2.0, 70.0), (8.0, 1.0, 72.0), (9.0, 1.0, 69.0), (10.0, 1.0, 65.0), (11.0, 1.0, 69.0), (12.0, 1.0, 76.0), (13.0, 1.0, 79.0), (14.0, 1.0, 76.0), (15.0, 2.0, 72.0)] {
+        snd_note(mut out, 1, start + b * bt, l * bt * 0.95, p + shift, 0.7, true)
+    }
+}
+
+priv fn snd_tune_b(mut out: Vec<f32>, start: f32, bt: f32, shift: f32) {
+    for (b, l, p) in [(0.0f32, 0.5f32, 84.0f32), (1.0, 0.5, 81.0), (2.0, 1.0, 79.0), (3.0, 1.0, 76.0), (4.0, 0.5, 74.0), (5.0, 0.5, 77.0), (6.0, 1.0, 82.0), (7.0, 1.0, 77.0), (8.0, 1.0, 81.0), (9.0, 0.5, 79.0), (10.0, 0.5, 77.0), (11.0, 2.0, 72.0), (12.0, 1.0, 71.0), (13.0, 1.0, 74.0), (14.0, 1.0, 79.0), (15.0, 1.0, 74.0)] {
+        snd_note(mut out, 1, start + b * bt, l * bt * 0.95, p + shift, 0.7, true)
+    }
+}
+
+/// Loudness: scales the samples so their RMS is `target` (music sits under the effects).
+priv fn snd_fit_rms(mut out: Vec<f32>, target: f32) {
+    let n = out.len()
+    let s = 0.0f32
+    for i in 0..n { s = s + out[i] * out[i] }
+    let rms = std.f32.sqrt(s / n.to_f32())
+    if rms > 0.000001 {
+        let g = target / rms
+        for i in 0..n { out[i] = out[i] * g }
+    }
+}
+
+/// 41 calm exploring music, 38.4 s: 16 bars at 100 bpm. Marimba, bass, shaker, hand drums and flute melody.
+priv fn snd_mus_calm() -> Vec<f32> {
+    let bt = 0.6f32
+    let out = snd_zeros(snd_n(38.4))
+    for bar in 0..16u64 {
+        let t0 = bar.to_f32() * 4.0 * bt
+        let c = bar % 4
+        for (off, tone, oct) in [(0.0f32, 0u64, 0.0f32), (1.0, 1, 0.0), (1.5, 2, 0.0), (2.5, 1, 12.0), (3.0, 2, 0.0), (3.5, 0, 12.0)] {
+            snd_note(mut out, 0, t0 + off * bt, 0.5, snd_chord(0, c, tone) + oct, 0.55, true)
+        }
+        for (off, tone, len) in [(0.0f32, 0u64, 1.5f32), (1.5, 0, 0.5), (2.0, 2, 1.5), (3.5, 1, 0.5)] {
+            snd_note(mut out, 2, t0 + off * bt, len * bt, snd_chord(0, c, tone) - 12.0, 0.5, true)
+        }
+        for k in 0..8u64 {
+            let accent = if k % 2 == 0 { 0.22 } else { 0.12 }
+            snd_shake(mut out, t0 + k.to_f32() * 0.5 * bt, accent)
+        }
+        snd_drum_hit(mut out, t0, 150.0, 70.0, 0.4, 0.75)
+        snd_drum_hit(mut out, t0 + 2.0 * bt, 150.0, 70.0, 0.4, 0.75)
+        snd_drum_hit(mut out, t0 + 1.5 * bt, 230.0, 130.0, 0.25, 0.45)
+        snd_drum_hit(mut out, t0 + 3.5 * bt, 230.0, 130.0, 0.25, 0.45)
+    }
+    snd_tune_q(mut out, 0.0, bt, 0.0)
+    snd_tune_a(mut out, 16.0 * bt, bt, 0.0)
+    snd_tune_b(mut out, 32.0 * bt, bt, 0.0)
+    snd_tune_q(mut out, 48.0 * bt, bt, 0.0)
+    snd_finish(mut out, 0.7, 0, 0)
+    snd_fit_rms(mut out, 0.11)
+    out
+}
+
+/// 42 danger music for the boulder chase, 14.4 s: 12 bars at 200 bpm, drums, low brass stabs, a bass.
+priv fn snd_mus_danger() -> Vec<f32> {
+    let bt = 0.3f32
+    let out = snd_zeros(snd_n(14.4))
+    for bar in 0..12u64 {
+        let t0 = bar.to_f32() * 4.0 * bt
+        let c = bar % 4
+        for k in 0..4u64 {
+            snd_drum_hit(mut out, t0 + k.to_f32() * bt, 130.0, 55.0, 0.3, 0.85)
+        }
+        snd_drum_hit(mut out, t0 + 0.5 * bt, 260.0, 160.0, 0.12, 0.45)
+        snd_drum_hit(mut out, t0 + 2.5 * bt, 260.0, 160.0, 0.12, 0.45)
+        for k in 0..8u64 {
+            snd_shake(mut out, t0 + k.to_f32() * 0.5 * bt, 0.18)
+        }
+        for (off, tone, len) in [(0.0f32, 0u64, 0.6f32), (0.75, 0, 0.3), (1.5, 2, 0.5), (2.0, 0, 0.6), (3.0, 1, 0.5)] {
+            snd_note(mut out, 3, t0 + off * bt, len * bt, snd_chord(1, c, tone), 0.5, true)
+        }
+        for (off, tone) in [(0.0f32, 0u64), (2.0, 2)] {
+            snd_note(mut out, 2, t0 + off * bt, 1.0 * bt, snd_chord(1, c, tone), 0.6, true)
+        }
+    }
+    snd_finish(mut out, 0.8, 0, 0)
+    snd_fit_rms(mut out, 0.11)
+    out
+}
+
+/// 43 temple ambience and music, 19.2 s: a low drone in whole cycles, and echoing marimba notes that
+/// wander around a Phrygian note set. 50 bpm, 4 bars.
+priv fn snd_mus_temple() -> Vec<f32> {
+    let n = snd_n(19.2)
+    let out = snd_zeros(n)
+    let c1 = snd_loop_hz(36.0, 19.2)
+    let c2 = snd_loop_hz(54.0, 19.2)
+    for i in 0..n {
+        let swell = 0.7 + 0.3 * snd_sin(snd_lph(i, 1, n))
+        out[i] = (0.6 * snd_sin(snd_lph(i, c1, n)) + 0.4 * snd_sin(snd_lph(i, c2, n))) * swell * 0.5
+    }
+    let bt = 1.2f32
+    let mar = snd_zeros(n)
+    for (b, l, p, v) in [(0.0f32, 2.0f32, 62.0f32, 0.6f32), (2.5, 1.0, 63.0, 0.5), (4.0, 2.0, 69.0, 0.55), (7.0, 1.5, 65.0, 0.5), (9.0, 3.0, 62.0, 0.6), (12.5, 1.0, 58.0, 0.5), (14.0, 2.0, 63.0, 0.5)] {
+        snd_note(mut mar, 0, b * bt, l * bt, p, v, true)
+    }
+    snd_echo(mut mar, snd_n(0.375), 0.45, true)
+    snd_add(mut out, mar, 0, 0.8, true)
+    for (t, p) in [(1.1f32, 84.0f32), (5.7, 81.0), (10.3, 86.0), (17.2, 79.0)] {
+        snd_note(mut out, 0, t, 0.1, p, 0.25, true)
+    }
+    snd_finish(mut out, 0.7, 0, 0)
+    snd_fit_rms(mut out, 0.11)
+    out
+}
+
+/// 44 party music, 19.2 s: 12 bars at 150 bpm, the same theme as 41 (three times), fast drums and marimba.
+priv fn snd_mus_party() -> Vec<f32> {
+    let bt = 0.4f32
+    let out = snd_zeros(snd_n(19.2))
+    for bar in 0..12u64 {
+        let t0 = bar.to_f32() * 4.0 * bt
+        let c = bar % 4
+        for (off, tone, oct) in [(0.0f32, 0u64, 0.0f32), (0.5, 1, 0.0), (1.0, 2, 0.0), (1.5, 1, 12.0), (2.0, 0, 0.0), (2.5, 2, 0.0), (3.0, 1, 12.0), (3.5, 2, 0.0)] {
+            snd_note(mut out, 0, t0 + off * bt, 0.3, snd_chord(0, c, tone) + oct, 0.5, true)
+        }
+        for (off, tone, len) in [(0.0f32, 0u64, 1.0f32), (1.0, 0, 0.5), (2.0, 2, 1.0), (3.0, 1, 0.5)] {
+            snd_note(mut out, 2, t0 + off * bt, len * bt, snd_chord(0, c, tone) - 12.0, 0.45, true)
+        }
+        for k in 0..8u64 {
+            let accent = if k % 2 == 0 { 0.2 } else { 0.12 }
+            snd_shake(mut out, t0 + k.to_f32() * 0.5 * bt, accent)
+        }
+        for k in 0..4u64 {
+            let kick = if k % 2 == 0 { 150.0 } else { 230.0 }
+            snd_drum_hit(mut out, t0 + k.to_f32() * bt, kick, kick * 0.45, 0.3, 0.7)
+        }
+        snd_drum_hit(mut out, t0 + 0.5 * bt, 200.0, 110.0, 0.12, 0.35)
+        snd_drum_hit(mut out, t0 + 2.5 * bt, 200.0, 110.0, 0.12, 0.35)
+    }
+    for rep in 0..3u64 {
+        let shift = if rep == 1 { 2.0f32 } else { 0.0f32 }
+        snd_tune_q(mut out, rep.to_f32() * 16.0 * bt, bt, shift)
+    }
+    snd_finish(mut out, 0.8, 0, 0)
+    snd_fit_rms(mut out, 0.11)
+    out
+}

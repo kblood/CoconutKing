@@ -1,0 +1,299 @@
+/// The three temples with their traps, the gate, the treasures and the end.
+namespace game
+
+/// The idols: where each lies in its temple.
+pub fn idol_place(i: u64) -> bloodshot.V3 {
+    if i == 0 { return vec(SUN_X, SUN_H + 1.15, SUN_ALTAR_Z) }
+    if i == 1 { return vec(FALL_X, POND_LEVEL + 1.6, FALL_Z - 11.5) }
+    vec(116.0, RAVINE_H + 1.15, RAVINE_Z)
+}
+pub fn over_tiles(g: Game, p: bloodshot.V3) -> bool {
+    if std.f32.abs(p.x - SUN_X) > 3.4 || p.z > PIT_Z0 + 0.5 || p.z < PIT_Z1 - 0.5 { return false }
+    let i = tile_at(p.x, p.z)
+    g.tiles[i].fall < 0.35
+}
+priv fn tile_at(x: f32, z: f32) -> u64 {
+    let c = std.f32.clamp((x - SUN_X + 3.3) / 2.2, 0.0, 2.0).to_u64()
+    let r = std.f32.clamp((PIT_Z0 - z) / 2.0, 0.0, 3.0).to_u64()
+    r * 3 + c
+}
+pub fn plate_place(i: u32) -> (f32, f32) { (SUN_X + if i % 2 == 0 { -1.5f32 } else { 1.5 }, -68.0 - (i / 2).to_f32() * 3.0) }
+/// How far the spikes of a row are out, 0..1.
+pub fn spikes_out(g: Game, row: u32) -> f32 {
+    if g.idols[0] != 0 { return 0.0 }
+    let t = std.f32.fract(g.time / 2.7 + row.to_f32() * 0.33)
+    smooth(0.50, 0.54, t) * smooth(0.98, 0.9, t)
+}
+pub const SPIKE_Z: f32 = -77.3
+pub const SPIKE_STEP: f32 = 3.1
+
+pub fn vines_init(mut g: Game) {
+    for i in 0..VINES { g.vines[i] = Vine { top: vec(0.0, -900.0, 0.0), len: 8.4, a: 0.0, w: 0.0, busy: 0 } }
+    for (i, x) in [(0u64, 76.4f32), (1, 87.75), (2, 99.3)] { g.vines[i] = Vine { top: vec(x, RAVINE_H + 11.0, RAVINE_Z), len: 9.3, a: 0.0, w: 0.0, busy: 0 } }
+    g.vines[3] = Vine { top: vec(-66.0, 12.8, 44.0), len: 9.0, a: 0.0, w: 0.0, busy: 0 }
+    g.vines[4] = Vine { top: vec(-24.0, 17.0, 60.5), len: 9.6, a: 0.0, w: 0.0, busy: 0 }
+}
+pub fn vines_move(mut g: Game) {
+    for i in 0..VINES {
+        if g.vines[i].busy != 0 { continue }
+        let v = g.vines[i]
+        let goal = std.f32.sin(g.time * 1.15 + i.to_f32() * 1.9) * 0.3
+        v.a += (goal - v.a) * std.f32.min(1.0, g.dt * 2.2)
+        g.vines[i] = v
+    }
+}
+
+pub fn feed_mouth(mut g: Game, t: u32) {
+    if (g.fed >> t) & 1 == 1 { return }
+    g.fed |= 1u32 << t
+    let (x, z, _) = target_place(t)
+    let p = vec(x, target_height(t), z)
+    sound(mut g, 17, p, 1.0)
+    burst(mut g, 3, 12, p, 2.4, 2.4, 0.9, 0.34, 0x7fe8ff)
+    if g.fed == 7 { sound(mut g, 18, vec(FALL_X, POND_LEVEL + 3.0, FALL_Z), 1.0); g.shake = 0.35; toast(mut g, 6, 6) }
+}
+
+pub fn temples_move(mut g: Game, hs: [f32]) {
+    let dt = g.dt
+    let h = g.hero.p
+    // --- water ---
+    if g.fed == 7 && g.fall_open < 1.0 { g.fall_open = std.f32.min(1.0, g.fall_open + dt * 0.45) }
+    if g.fall_open < 0.8 && std.f32.abs(h.x - FALL_X) < 3.6 && h.z < FALL_Z + 1.5 && h.z > FALL_Z - 1.8 && h.y < 9.0 {
+        g.hero.p.z = std.f32.max(h.z, FALL_Z + 0.2)
+        if g.hero.v.z < 3.0 { g.hero.v.z = 5.0; splash(mut g, vec(h.x, POND_LEVEL + 0.8, FALL_Z + 0.6), 0.8) }
+    }
+    if std.f32.abs(h.x - FALL_X) < 60.0 && std.f32.abs(h.z - FALL_Z) < 60.0 {
+        // Spray at the foot of the waterfall.
+        for _ in 0..2u32 {
+            let side = g.rng.range(-3.4, 3.4)
+            if std.f32.abs(side) < g.fall_open * 2.6 { continue }
+            let a = g.rng.range(0.5, 2.0); let b = g.rng.range(0.8, 2.8); let c = g.rng.range(0.7, 1.7)
+            part(mut g, 0, vec(FALL_X + side, POND_LEVEL + 0.2, FALL_Z + 1.1), vec(side * 0.3, a, b), 1.1, c, 0xeafcff)
+        }
+    }
+    // --- sun ---
+    if std.f32.abs(h.x - SUN_X) < 40.0 && h.z < -30.0 { sun_temple(mut g, h) }
+    // --- moon ---
+    if g.idols[2] != 0 && g.bridge < 1.0 {
+        if g.bridge == 0.0 { sound(mut g, 18, vec(104.0, RAVINE_H, RAVINE_Z), 0.8) }
+        g.bridge = std.f32.min(1.0, g.bridge + dt * 0.5)
+    }
+    // --- gate ---
+    let placed = 0u32
+    for i in 0..3u64 { if g.idols[i] == 2 { placed += 1 } }
+    if placed == 3 && g.gate < 1.0 {
+        if g.gate == 0.0 { sound(mut g, 18, vec(0.0, PLAZA_H + 3.0, GATE_Z), 1.0); say(mut g, 0, 6); g.king_t = 0.0 }
+        g.gate = std.f32.min(1.0, g.gate + dt * 0.22)
+        if std.f32.abs(h.z - GATE_Z) < 40.0 { g.shake = std.f32.max(g.shake, 0.16) }
+        let a = g.rng.range(-2.4, 2.4)
+        part(mut g, 0, vec(a, PLAZA_H + 0.3, GATE_Z + 3.6), vec(a * 0.4, 0.8, 1.2), 1.2, 1.1, 0xd8c49a)
+    }
+    if g.gate >= 1.0 && g.phase == 1 && dist2(h.x, h.z, 0.0, VAULT_Z) < 5.2 { party_start(mut g) }
+    prize_move(mut g, hs)
+}
+
+priv fn sun_temple(mut g: Game, h: bloodshot.V3) {
+    let dt = g.dt
+    // Pressure plates fire darts across.
+    for i in 0..6u32 {
+        let (x, z) = plate_place(i)
+        let on = std.f32.abs(h.x - x) < 0.95 && std.f32.abs(h.z - z) < 0.95 && h.y < SUN_H + 0.35
+        let t = g.plate_t[i.to_u64()]
+        if on && t <= 0.0 && g.ball_state != 2 {
+            t = 1.4
+            sound(mut g, 17, vec(x, SUN_H, z), 0.9)
+            for side in [-1.0f32, 1.0] { dart_fire(mut g, vec(SUN_X - side * 3.2, SUN_H + 1.15, z), side, 0.28 + if side > 0.0 { 0.16f32 } else { 0.0 }) }
+        } else if !on || t > 0.02 { t = std.f32.max(0.0, t - dt) }
+        g.plate_t[i.to_u64()] = t
+    }
+    for i in 0..DARTS {
+        if g.darts[i].live == 0 { continue }
+        let d = g.darts[i]
+        if d.wait > 0.0 { d.wait -= dt; if d.wait <= 0.0 { sound(mut g, 15, d.p, 0.8); burst(mut g, 0, 4, d.p, 0.8, 0.5, 0.5, 0.4, 0xcdbb95) } } else {
+            d.p.x += d.dir * 13.0 * dt
+            if vec(d.p.x, d.p.y - 0.3, d.p.z).distance(h.add(vec(0.0, 0.85, 0.0))) < 0.62 { d.live = 0; hero_hurt(mut g, vec(d.dir * 4.0, 0.0, 0.0)) }
+            if std.f32.abs(d.p.x - SUN_X) > 3.4 && d.dir * (d.p.x - SUN_X) > 0.0 { d.live = 0; burst(mut g, 5, 4, d.p, 1.5, 2.0, 0.7, 0.08, 0xb08a55); sound(mut g, 5, d.p, 0.5) }
+        }
+        g.darts[i] = d
+    }
+    // Spikes.
+    for r in 0..3u32 {
+        let z = SPIKE_Z - r.to_f32() * SPIKE_STEP
+        let out = spikes_out(g, r)
+        let t = std.f32.fract(g.time / 2.7 + r.to_f32() * 0.33)
+        if g.idols[0] == 0 && t > 0.5 && t - dt / 2.7 <= 0.5 { sound(mut g, 16, vec(SUN_X, SUN_H, z), 0.7) }
+        if out > 0.5 && std.f32.abs(h.z - z) < 0.95 && h.y < SUN_H + 0.8 && std.f32.abs(h.x - SUN_X) < 3.6 { hero_hurt(mut g, vec(0.0, 0.0, if h.z > z { 5.0 } else { -5.0 })) }
+    }
+    // Loose tiles.
+    let on_tiles = std.f32.abs(h.x - SUN_X) < 3.4 && h.z < PIT_Z0 && h.z > PIT_Z1 && h.y < SUN_H + 0.25 && h.y > SUN_H - 0.3
+    let stood = if on_tiles { tile_at(h.x, h.z) } else { 99u64 }
+    for i in 0..TILES {
+        let t = g.tiles[i]
+        if g.idols[0] != 0 { t.t = 0.0; t.gone = 0; t.fall = std.f32.max(0.0, t.fall - dt * 6.0) } else {
+            if i == stood && t.t == 0.0 { t.t = 0.001; let z = PIT_Z0 - 1.0 - (i / 3).to_f32() * 2.0; sound(mut g, 27, vec(SUN_X, SUN_H, z), 0.8); burst(mut g, 5, 5, h, 1.4, 1.6, 0.7, 0.09, 0xcdb48a) }
+            if t.t > 0.0 { t.t += dt }
+            if t.t > 0.62 { t.gone = 1; t.fall = std.f32.min(9.0, t.fall + (t.t - 0.5) * 16.0 * dt + dt * 2.0) }
+            if t.t > 4.2 { t.fall = 0.3 * std.f32.max(0.0, 4.8 - t.t); t.gone = 0; if t.t > 4.8 { t.t = 0.0; t.fall = 0.0 } }
+        }
+        g.tiles[i] = t
+    }
+    // The boulder.
+    if g.ball_state == 1 {
+        g.ball_v.y -= 20.0 * dt
+        g.ball = g.ball.add(g.ball_v.mul(dt))
+        if g.ball.y < SUN_H + 3.1 {
+            g.ball.y = SUN_H + 3.1
+            g.ball_v = vec(0.0, 0.0, 2.4)
+            g.ball_state = 2
+            g.shake = 0.9
+            let p = g.ball
+            sound(mut g, 18, p, 1.0)
+            burst(mut g, 0, 22, vec(p.x, SUN_H + 0.2, p.z), 6.0, 1.6, 1.2, 1.4, 0xd8c49a)
+        }
+    } else if g.ball_state == 2 {
+        let b = g.ball
+        g.ball_v.z = std.f32.min(6.15, g.ball_v.z + dt * 1.5)
+        b.z += g.ball_v.z * dt
+        g.ball_turn += g.ball_v.z * dt / 3.1
+        g.ball = b
+        g.shake = std.f32.max(g.shake, 0.3 * smooth(26.0, 4.0, dist2(h.x, h.z, b.x, b.z)))
+        if (g.time * 14.0).to_u32() != (std.f32.max(0.0, g.time - dt) * 14.0).to_u32() { let a = g.rng.range(-3.0, 3.0); part(mut g, 0, vec(b.x + a, SUN_H + 0.3, b.z - 1.5), vec(a * 0.3, 1.2, -1.0), 0.9, 1.3, 0xd8c49a); part(mut g, 5, vec(b.x + a, SUN_H + 5.0, b.z + 1.0), vec(0.0, 0.0, 1.0), 1.0, 0.13, 0xb8a27a) }
+        if h.distance(b.sub(vec(0.0, 2.2, 0.0))) < 3.15 && g.phase == 1 && g.hero.safe_t <= 0.0 {
+            hero_hurt(mut g, vec(0.0, 0.0, 7.0))
+            // Squashed flat: back outside, the boulder is gone.
+            g.hero.safe = vec(SUN_X, SUN_H, -56.0)
+            hero_lost(mut g)
+        }
+        if b.z > SUN_DOOR_Z - 1.5 {
+            g.ball_state = 3
+            g.shake = 0.8
+            sound(mut g, 27, b, 1.0); sound(mut g, 18, b, 0.7)
+            burst(mut g, 5, 46, b, 8.0, 9.0, 1.8, 0.42, 0xb8a27a)
+            burst(mut g, 0, 24, b, 6.0, 3.0, 1.4, 1.8, 0xd8c49a)
+        }
+    }
+}
+priv fn dart_fire(mut g: Game, p: bloodshot.V3, dir: f32, wait: f32) {
+    for i in 0..DARTS { if g.darts[i].live == 0 { g.darts[i] = Dart { p, dir, wait, live: 1 }; return } }
+}
+
+// ---- treasures -----------------------------------------------------------------------------------------------------
+/// Which model a treasure is.
+pub fn prize_kind(i: u32) -> u32 {
+    let k = i % 6
+    if k == 0 { GOBLET } else if k == 1 { MASK } else if k == 2 { RUBY } else if k == 3 { NECKLACE } else if k == 4 { GOLD_MONKEY } else { COIN_PILE }
+}
+/// Odd ones lie in a chest, even ones are buried.
+pub fn is_chest(i: u32) -> bool { i % 2 == 1 }
+/// The treasure or idol in reach: 0..11 treasure, 20..22 idol, 30 gate, 31 King, 99 nothing.
+pub fn in_reach(g: Game) -> u32 {
+    let p = g.hero.p
+    for i in 0..3u32 { if g.idols[i.to_u64()] == 0 && idol_place(i.to_u64()).sub(vec(0.0, 1.0, 0.0)).distance(p) < 2.5 { return 20 + i } }
+    for i in 0..TREASURES { if (g.found >> i) & 1 == 0 { let (x, z) = treasure_place(i); if dist2(x, z, p.x, p.z) < 2.0 { return i } } }
+    if dist2(p.x, p.z, 0.0, GATE_Z + 6.0) < 5.0 { for i in 0..3u64 { if g.idols[i] == 1 { return 30 } } }
+    if dist2(p.x, p.z, KING_X, KING_Z) < 5.4 { return 31 }
+    99
+}
+/// The button for doing something with what is in front of one.
+pub fn use_it(mut g: Game, hit: bool) {
+    g.prompt = 0
+    if g.phase != 1 || g.hero.act == DIGGING || g.hero.act == CHEERING { return }
+    if g.hero.act == SWINGING { g.prompt = 7; return }
+    let near = in_reach(g)
+    let ape = ape_near(g)
+    if near < TREASURES { g.prompt = if is_chest(near) { 2 } else { 1 } }
+    else if near >= 20 && near < 23 { g.prompt = 4 }
+    else if near == 30 { g.prompt = 8 }
+    else if ape < APES { g.prompt = 3 }
+    else if near == 31 && g.king_t > 4.0 { g.prompt = 5 }
+    if !hit || g.prompt == 0 { return }
+    if near < TREASURES {
+        let (x, z) = treasure_place(near)
+        g.hero.act = DIGGING; g.hero.act_t = 0.0
+        g.hero.yaw = std.f32.atan2(x - g.hero.p.x, z - g.hero.p.z)
+        g.prize = near + 1; g.prize_t = 0.0
+        g.prize_p = vec(x, g.hero.p.y, z)
+        let p = g.prize_p
+        sound(mut g, 14, p, 0.9)
+    } else if near < 23 {
+        let i = (near - 20).to_u64()
+        g.idols[i] = 1
+        g.hero.act = CHEERING; g.hero.act_t = 0.0
+        let p = idol_place(i)
+        sound(mut g, 12, p, 1.0)
+        burst(mut g, 3, 26, p, 4.0, 4.0, 1.3, 0.42, if i == 0 { 0xffc040u32 } else if i == 1 { 0x60d8ff } else { 0xc8a0ff })
+        toast(mut g, 10 + near - 20, 1)
+        if i == 0 { g.ball_state = 1; g.ball = vec(SUN_X, SUN_H + 17.0, SUN_ALTAR_Z - 4.2); g.ball_v = vec(0.0, 0.0, 0.0); say(mut g, 2, 10) }
+        emit(mut g, EV_SAVE, 0, 0, 0.0, p)
+    } else if near == 30 {
+        for i in 0..3u64 { if g.idols[i] == 1 {
+            g.idols[i] = 2
+            let p = niche(i)
+            sound(mut g, 17, p, 1.0); sound(mut g, 11, p, 0.8)
+            burst(mut g, 3, 18, p, 2.6, 2.6, 1.1, 0.5, 0xffe066)
+        } }
+        g.hero.act = CHEERING; g.hero.act_t = 0.0
+        let placed = 0u32
+        for i in 0..3u64 { if g.idols[i] == 2 { placed += 1 } }
+        if placed < 3 { say(mut g, 0, 3 + placed) }
+        g.king_t = 0.0
+        emit(mut g, EV_SAVE, 0, 0, 0.0, vec(0.0, 0.0, 0.0))
+    } else if ape < APES { let _ = ape_feed(mut g) } else { king_hint(mut g) }
+}
+/// The three round holes in the forehead of the gate.
+pub fn niche(i: u64) -> bloodshot.V3 { vec(-2.4 + i.to_f32() * 2.4, PLAZA_H + 8.75, GATE_Z + 3.4) }
+
+priv fn prize_move(mut g: Game, hs: [f32]) {
+    if g.prize == 0 { return }
+    let i = g.prize - 1
+    let before = g.prize_t
+    g.prize_t += g.dt
+    let t = g.prize_t
+    let p = g.prize_p
+    if t < 1.2 && (t * 7.0).to_u32() != (before * 7.0).to_u32() {
+        if is_chest(i) { part(mut g, 0, p.add(vec(0.0, 0.7, 0.0)), vec(0.0, 0.5, 0.0), 0.5, 0.6, 0xe8d8a8) } else { burst(mut g, 5, 6, p, 2.0, 4.2, 0.9, 0.13, 0x8a5a34); burst(mut g, 0, 2, p, 1.0, 1.0, 0.6, 0.6, 0xb58a5a) }
+    }
+    if before < 1.2 && t >= 1.2 {
+        g.found |= 1u32 << i
+        sound(mut g, 11, p, 1.0)
+        burst(mut g, 3, 20, p.add(vec(0.0, 0.8, 0.0)), 3.0, 4.6, 1.2, 0.4, 0xffe066)
+        burst(mut g, 4, 24, p.add(vec(0.0, 0.8, 0.0)), 4.0, 6.0, 1.0, 0.12, 0xfff3b0)
+        emit(mut g, EV_FOUND, i, 0, 0.0, p)
+        g.hero.act = CHEERING; g.hero.act_t = 0.0
+        if g.found == 4095 { toast(mut g, 7, 0) }
+        emit(mut g, EV_SAVE, 0, 0, 0.0, p)
+    }
+    if t > 4.6 { g.prize = 0; burst(mut g, 3, 10, p.add(vec(0.0, 2.1, 0.0)), 1.6, 1.4, 0.6, 0.3, 0xffe066) }
+}
+
+// ---- the end -------------------------------------------------------------------------------------------------------
+priv fn party_start(mut g: Game) {
+    g.phase = 3
+    g.phase_t = 0.0
+    say(mut g, 0, 7)
+    g.hero.act = CHEERING; g.hero.act_t = 0.0
+    let p = g.hero.p
+    sound(mut g, 12, p, 1.0)
+    burst(mut g, 7, 50, p.add(vec(0.0, 3.0, 0.0)), 5.0, 7.0, 4.0, 0.2, 0xff5fa0)
+    for i in 0..APES { g.apes[i].mood = DANCES; g.apes[i].t = i.to_f32() * 0.4 }
+    emit(mut g, EV_SAVE, 0, 0, 0.0, p)
+}
+pub fn party_move(mut g: Game) {
+    let before = g.phase_t
+    g.phase_t += g.dt
+    let t = g.phase_t
+    if before < 9.0 && t >= 9.0 { emit(mut g, EV_END, 0, 0, g.clock, vec(0.0, 0.0, 0.0)) }
+    // Fireworks over the monkey head.
+    if (t * 1.7).to_u32() != (before * 1.7).to_u32() {
+        let p = vec(g.rng.range(-20.0, 20.0), PLAZA_H + g.rng.range(17.0, 28.0), GATE_Z + g.rng.range(-14.0, 14.0))
+        let k = g.rng.next() % 5
+        let c = if k == 0 { 0xff5fa0u32 } else if k == 1 { 0xffd23f } else if k == 2 { 0x5fe0ff } else if k == 3 { 0x8cff5f } else { 0xc58cff }
+        sound(mut g, 26, p, 0.6)
+        for _ in 0..46u32 {
+            let y = g.rng.range(-1.0, 1.0); let a = g.rng.range(0.0, std.f32.TAU); let s = std.f32.sqrt(1.0 - y * y); let v = g.rng.range(7.0, 10.0)
+            part(mut g, 4, p, vec(std.f32.sin(a) * s * v, y * v, std.f32.cos(a) * s * v), 1.7, 0.42, c)
+        }
+        let a = g.rng.range(-4.0, 4.0); let b = g.rng.range(-4.0, 4.0)
+        burst(mut g, 7, 8, vec(a, PLAZA_H + 6.0, VAULT_Z + b), 1.5, 0.5, 4.0, 0.2, c)
+    }
+}

@@ -1,0 +1,737 @@
+/// Things: fruit, idols, the treasure chest, camp, boulders and the small props. `items_model` is the dispatcher.
+namespace game
+
+pub fn items_model(kind: u32, lod: u32) -> Model {
+    if kind == COCONUT { return item_coconut(lod, if lod == 0 { 2u32 } else if lod == 1 { 1 } else { 0 }) }
+    if kind == BANANA { return item_banana(lod, 1.0) }
+    if kind == BANANA_BUNCH { return item_bunch(lod) }
+    if kind == IDOL_SUN { return item_idol(lod, 0) }
+    if kind == IDOL_WATER { return item_idol(lod, 1) }
+    if kind == IDOL_MOON { return item_idol(lod, 2) }
+    if kind == CHEST { return item_chest(lod) }
+    if kind == CHEST_LID { return item_chest_lid(lod) }
+    if kind == GOBLET { return item_goblet(lod) }
+    if kind == MASK { return item_mask(lod) }
+    if kind == RUBY { return item_ruby(lod) }
+    if kind == NECKLACE { return item_necklace(lod) }
+    if kind == GOLD_MONKEY { return item_gold_monkey(lod) }
+    if kind == COIN { return item_coin(lod) }
+    if kind == COIN_PILE { return item_coin_pile(lod) }
+    if kind == MOUND { return item_mound(lod) }
+    if kind == TENT { return item_tent(lod) }
+    if kind == CAMPFIRE { return item_campfire(lod) }
+    if kind == CRATE { return item_crate(lod) }
+    if kind == SIGNPOST { return item_signpost(lod) }
+    if kind == BOAT { return item_boat(lod) }
+    if kind == BOULDER { return item_boulder(lod) }
+    if kind == DART { return item_dart(lod) }
+    if kind == ROPE { return item_rope(lod) }
+    if kind == HEART { return item_heart(lod) }
+    if kind == COCONUT_PILE { return item_coconut_pile(lod) }
+    if kind == BUTTERFLY { return item_butterfly(lod) }
+    if kind == PARROT { return item_parrot(lod) }
+    if kind == TORCH { return item_torch(lod) }
+    if kind == THRONE { return item_throne(lod) }
+    Model {}
+}
+
+// ---- helpers ------------------------------------------------------------------------------------------------------
+
+/// Sides of a round shape by level of detail.
+priv fn item_sides(lod: u32) -> u64 { if lod == 0 { 12u64 } else if lod == 1 { 8u64 } else { 5u64 } }
+/// Pseudo random 0..1 from two numbers: always the same for the same input.
+priv fn item_rnd(i: u32, k: u32) -> f32 {
+    let s = std.f32.sin(i.to_f32() * 12.9898 + k.to_f32() * 78.233) * 43758.5453
+    s - std.f32.floor(s)
+}
+/// A soft-body lump with a material.
+priv fn item_lump(a: bloodshot.V3, b: bloodshot.V3, ra: f32, rb: f32, color: u32, mat: u32) -> Lump {
+    let l = lump(a, b, ra, rb, color, 0)
+    l.mat = mat
+    l
+}
+/// A soft-body hole (cut out of the lumps before it).
+priv fn item_hole(a: bloodshot.V3, r: f32) -> Lump {
+    let l = lump(a, a, r, r, 0x000000, 0)
+    l.cut = true
+    l.melt = 0.01
+    l
+}
+/// One flat triangle, wound so it faces away from `inside`.
+priv fn item_tri(mut m: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, c: bloodshot.V3, inside: bloodshot.V3) {
+    let n = b.sub(a).cross(c.sub(a)).unit()
+    let mid = a.add(b).add(c).mul(0.3333333)
+    let k = m.positions.len()
+    if n.dot(mid.sub(inside)) >= 0.0 {
+        m.vertex(a, n, 0.0, 0.0)
+        m.vertex(b, n, 1.0, 0.0)
+        m.vertex(c, n, 0.0, 1.0)
+        m.triangle(k, k + 1, k + 2)
+    } else {
+        let nn = n.mul(-1.0)
+        m.vertex(a, nn, 0.0, 0.0)
+        m.vertex(c, nn, 1.0, 0.0)
+        m.vertex(b, nn, 0.0, 1.0)
+        m.triangle(k, k + 1, k + 2)
+    }
+}
+priv fn item_quad(mut m: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, c: bloodshot.V3, d: bloodshot.V3, inside: bloodshot.V3) {
+    item_tri(mut m, a, b, c, inside)
+    item_tri(mut m, a, c, d, inside)
+}
+/// A flat disc lying in the ground plane, `r` across, `t` thick, sitting on y = 0.
+priv fn item_disc(r: f32, t: f32, sides: u64) -> bloodshot.Mesh3D {
+    turned([(0.0, 0.0), (r * 0.8, 0.0), (r, t * 0.3), (r, t * 0.7), (r * 0.8, t), (0.0, t)], sides)
+}
+
+// ---- fruit --------------------------------------------------------------------------------------------------------
+
+/// A coconut, 0.17 m: hairy brown ball with three dark eyes on the front.
+priv fn item_coconut(lod: u32, det: u32) -> Model {
+    let m = Model {}
+    m.add(boulder(vec(0.17, 0.17, 0.17), 5, det, 0.05), paint2(0x4a2a12, 0xa26f3c, PLAIN).speckled(0.55).shaded(0.6))
+    if lod < 2 {
+        let spot = 0x24130a
+        m.add(ball(vec(0.0, 0.06, 0.163), vec(0.034, 0.034, 0.034), 0), paint(spot, PLAIN))
+        m.add(ball(vec(-0.05, -0.03, 0.158), vec(0.034, 0.034, 0.034), 0), paint(spot, PLAIN))
+        m.add(ball(vec(0.05, -0.03, 0.158), vec(0.034, 0.034, 0.034), 0), paint(spot, PLAIN))
+    }
+    m
+}
+
+/// A banana standing in the XY plane, 0.3 m, curved. `k` scales its thickness (1 for a fruit, less for a stencil).
+priv fn item_banana(lod: u32, k: f32) -> Model {
+    let m = Model {}
+    let sides = if lod == 0 { 8u64 } else if lod == 1 { 6 } else { 4 }
+    let steps = if lod == 0 { 2u64 } else { 1 }
+    m.add(hose([(-0.1352, -0.031, 0.0, 0.014 * k), (-0.0971, 0.0015, 0.0, 0.03 * k), (-0.0498, 0.023, 0.0, 0.04 * k),
+        (0.0, 0.03, 0.0, 0.042 * k), (0.0498, 0.023, 0.0, 0.04 * k), (0.0971, 0.0015, 0.0, 0.03 * k), (0.1352, -0.031, 0.0, 0.014 * k)], sides, steps),
+        paint2(0xffc914, 0xffe650, PLAIN).shaded(0.6))
+    if lod == 0 { m.add(tube(vec(0.13, -0.03, 0.0), vec(0.175, -0.055, 0.0), 0.014 * k, 0.011 * k, 5), paint(0x5a3d1a, BARK)) }
+    m
+}
+
+/// Six bananas on a stalk, 0.45 m.
+priv fn item_bunch(lod: u32) -> Model {
+    if lod == 2 { return item_banana(2, 1.0) }
+    let m = Model {}
+    if lod == 0 { m.add(tube(vec(0.0, 0.12, -0.2), vec(0.0, 0.12, 0.2), 0.022, 0.02, 6), paint(0x6b4a1a, BARK)) }
+    let b = item_banana(lod + 1, 1.0)
+    let n = if lod == 0 { 6u32 } else { 4 }
+    for i in 0..n {
+        let f = i.to_f32() * 6.0 / n.to_f32()
+        m.join(b, at_yaw(0.0, -0.02 + 0.015 * f, -0.12 + 0.048 * f, (f - 2.5) * 0.08, 1.0))
+    }
+    m
+}
+
+// ---- idols --------------------------------------------------------------------------------------------------------
+
+/// A golden monkey sitting, 0.6 m. `arms_up` raises its hands over its head.
+priv fn item_monkey(lod: u32, arms_up: bool) -> Vec<Lump> {
+    let ls: Vec<Lump> = []
+    let g: u32 = 0xe0a72a
+    let face: u32 = 0xffd76a
+    ls.push(item_lump(vec(0.0, 0.5, 0.0), vec(0.0, 0.5, 0.0), 0.14, 0.14, g, GOLD))
+    ls.push(item_lump(vec(-0.15, 0.52, 0.0), vec(-0.15, 0.52, 0.0), 0.05, 0.05, g, GOLD))
+    ls.push(item_lump(vec(0.15, 0.52, 0.0), vec(0.15, 0.52, 0.0), 0.05, 0.05, g, GOLD))
+    ls.push(item_lump(vec(0.0, 0.46, 0.13), vec(0.0, 0.46, 0.13), 0.08, 0.08, face, GOLD))
+    ls.push(item_lump(vec(0.0, 0.27, 0.0), vec(0.0, 0.36, 0.0), 0.12, 0.1, g, GOLD))
+    ls.push(item_lump(vec(-0.1, 0.1, 0.02), vec(0.1, 0.1, 0.02), 0.12, 0.12, g, GOLD))
+    ls.push(item_lump(vec(-0.14, 0.12, 0.1), vec(-0.05, 0.05, 0.2), 0.06, 0.05, g, GOLD))
+    ls.push(item_lump(vec(0.14, 0.12, 0.1), vec(0.05, 0.05, 0.2), 0.06, 0.05, g, GOLD))
+    if arms_up {
+        ls.push(item_lump(vec(-0.12, 0.36, 0.0), vec(-0.085, 0.63, 0.02), 0.045, 0.045, g, GOLD))
+        ls.push(item_lump(vec(0.12, 0.36, 0.0), vec(0.085, 0.63, 0.02), 0.045, 0.045, g, GOLD))
+        ls.push(item_lump(vec(-0.07, 0.64, 0.03), vec(-0.07, 0.64, 0.03), 0.05, 0.05, g, GOLD))
+        ls.push(item_lump(vec(0.07, 0.64, 0.03), vec(0.07, 0.64, 0.03), 0.05, 0.05, g, GOLD))
+    } else {
+        ls.push(item_lump(vec(-0.12, 0.36, 0.0), vec(-0.2, 0.2, 0.08), 0.045, 0.045, g, GOLD))
+        ls.push(item_lump(vec(0.12, 0.36, 0.0), vec(0.2, 0.2, 0.08), 0.045, 0.045, g, GOLD))
+    }
+    ls
+}
+
+/// One of the three idols: 0 sun (flame rays, orange gem), 1 water (blue gem drop, wave base), 2 moon (crescent, violet gem).
+priv fn item_idol(lod: u32, which: u32) -> Model {
+    let m = Model {}
+    let cells = if lod == 0 { 11u32 } else if lod == 1 { 6 } else { 3 }
+    let ls = item_monkey(lod, which == 1)
+    let gem: u32 = 0xff7a1a
+    if which == 1 {
+        for i in 0..5u32 {
+            let x = -0.32 + 0.16 * i.to_f32()
+            let h = 0.07 + 0.03 * (i % 2).to_f32()
+            ls.push(item_lump(vec(x, 0.07, 0.0), vec(x + 0.16, h, 0.0), 0.07, 0.07, 0x1f8fe0, PLAIN))
+        }
+        gem = 0x2fa8ff
+    }
+    if which == 2 { gem = 0xb89cff }
+    m.soft(ls, cells)
+    m.add(ball(vec(0.0, 0.3, 0.17), vec(0.085, 0.085, 0.085), 0), paint(gem, GEM))
+    if lod < 2 {
+        m.add(ball(vec(-0.05, 0.5, 0.15), vec(0.035, 0.035, 0.03), 0), paint(0x1a0f08, GEM))
+        m.add(ball(vec(0.05, 0.5, 0.15), vec(0.035, 0.035, 0.03), 0), paint(0x1a0f08, GEM))
+    }
+    if which == 0 {
+        let rays = if lod == 0 { 12u32 } else if lod == 1 { 8 } else { 4 }
+        let rs = if lod == 2 { 3u64 } else { 4 }
+        for i in 0..rays {
+            let a = i.to_f32() * 6.2831853 / rays.to_f32()
+            let (s, c) = std.f32.sin_cos(a)
+            if lod == 2 {
+                m.add(leaf(vec(0.2 * c, 0.5 + 0.2 * s, -0.04), std.f32.PI * 0.5, a, 0.16, 0.08, 0.0, 1), paint(0xff8a1a, GLOW))
+            } else {
+                m.add(tube(vec(0.2 * c, 0.5 + 0.2 * s, -0.04), vec(0.36 * c, 0.5 + 0.36 * s, -0.04), 0.035, 0.0, rs), paint(0xff8a1a, GLOW))
+            }
+        }
+    }
+    if which == 1 {
+        m.add(ball(vec(0.0, 0.7, 0.0), vec(0.065, 0.065, 0.065), if lod == 0 { 1u32 } else { 0 }), paint(0x2fa8ff, GEM))
+        if lod < 2 { m.add(tube(vec(0.0, 0.7, 0.0), vec(0.0, 0.8, 0.0), 0.065, 0.0, 6), paint(0x2fa8ff, GEM)) }
+    }
+    if which == 2 {
+        if lod == 2 {
+            m.add(hose([(0.3488, 0.5091, -0.1, 0.02), (0.1534, 0.7456, -0.1, 0.04), (-0.1532, 0.7458, -0.1, 0.04), (-0.3495, 0.5062, -0.1, 0.02)], 4, 1),
+                paint2(0xd8d0b0, 0xfffbe6, GOLD))
+        } else {
+            m.add(hose([(0.3488, 0.5091, -0.1, 0.012), (0.2776, 0.6491, -0.1, 0.027), (0.1534, 0.7456, -0.1, 0.038),
+                (0.0003, 0.78, -0.1, 0.042), (-0.1532, 0.7458, -0.1, 0.038), (-0.2773, 0.6497, -0.1, 0.027), (-0.3495, 0.5062, -0.1, 0.012)],
+                if lod == 0 { 8u64 } else { 5 }, 1), paint2(0xd8d0b0, 0xfffbe6, GOLD))
+        }
+    }
+    m
+}
+
+// ---- the chest and its treasure -----------------------------------------------------------------------------------
+
+/// Axis-aligned box by centre and size: 12 triangles, cheap.
+priv fn item_box_at(x: f32, y: f32, z: f32, sx: f32, sy: f32, sz: f32) -> bloodshot.Mesh3D {
+    let b = bloodshot.Mesh3D {}
+    b.push_box(vec(x - sx * 0.5, y - sy * 0.5, z - sz * 0.5), vec(x + sx * 0.5, y + sy * 0.5, z + sz * 0.5), 1.0)
+    b
+}
+
+/// The chest body, 1.2 x 0.6 x 0.8 m, open at the top, wood with gold bands and coins inside.
+priv fn item_chest(lod: u32) -> Model {
+    let m = Model {}
+    let sides = item_sides(lod)
+    let wood = paint2(0x6e4020, 0xb5773c, WOOD)
+    let gold = paint2(0xb07a12, 0xffdc5a, GOLD)
+    if lod == 2 {
+        // far: a wooden box with a gold band and a short heap of gold showing above the rim
+        m.add(item_box_at(0.0, 0.3, 0.0, 1.2, 0.6, 0.8), wood)
+        m.add(item_box_at(0.0, 0.6, 0.0, 1.24, 0.06, 0.84), gold)
+        m.add(turned([(0.0, 0.5), (0.5, 0.5), (0.3, 0.6), (0.0, 0.62)], 4), paint2(0xc89010, 0xffe060, GOLD))
+        return m
+    }
+    m.add(item_box_at(0.0, 0.04, 0.0, 1.2, 0.08, 0.8), wood)
+    m.add(item_box_at(0.0, 0.3, 0.38, 1.2, 0.6, 0.06), wood)
+    m.add(item_box_at(0.0, 0.3, -0.38, 1.2, 0.6, 0.06), wood)
+    m.add(item_box_at(-0.57, 0.3, 0.0, 0.06, 0.6, 0.8), wood)
+    m.add(item_box_at(0.57, 0.3, 0.0, 0.06, 0.6, 0.8), wood)
+    if lod < 2 { m.add(item_box_at(0.0, 0.6, 0.38, 1.24, 0.06, 0.1), gold) }
+    if lod < 2 { m.add(item_box_at(0.0, 0.6, -0.38, 1.24, 0.06, 0.1), gold) }
+    if lod < 2 { m.add(item_box_at(-0.57, 0.6, 0.0, 0.1, 0.06, 0.8), gold) }
+    if lod < 2 { m.add(item_box_at(0.57, 0.6, 0.0, 0.1, 0.06, 0.8), gold) }
+    if lod < 2 { m.add(item_box_at(-0.42, 0.3, 0.42, 0.08, 0.64, 0.03), gold) }
+    if lod < 2 { m.add(item_box_at(0.0, 0.3, 0.42, 0.08, 0.64, 0.03), gold) }
+    if lod < 2 { m.add(item_box_at(0.42, 0.3, 0.42, 0.08, 0.64, 0.03), gold) }
+    if lod < 2 { m.add(item_box_at(0.0, 0.12, 0.42, 1.2, 0.05, 0.03), gold) }
+    if lod < 2 { m.add(item_box_at(0.0, 0.48, 0.42, 1.2, 0.05, 0.03), gold) }
+    // the treasure: a heap of coins filling the box
+    let heap = turned([(0.0, 0.08), (0.5, 0.08), (0.46, 0.2), (0.32, 0.36), (0.14, 0.46), (0.0, 0.5)], sides)
+    bloodshot.mesh_transform(mut heap, bloodshot.Transform3D { x: vec(1.0, 0.0, 0.0), y: vec(0.0, 1.0, 0.0), z: vec(0.0, 0.0, 0.7), origin: vec(0.0, 0.0, 0.0) })
+    bloodshot.mesh_recompute_normals(mut heap)
+    m.add(heap, paint2(0xc89010, 0xffe060, GOLD).speckled(0.4))
+    if lod < 2 {
+        let coins = if lod == 0 { 4u32 } else { 0 }
+        for i in 0..coins {
+            let x = (item_rnd(i, 1) - 0.5) * 0.6
+            let z = (item_rnd(i, 2) - 0.5) * 0.4
+            m.put(item_disc(0.14, 0.04, 6), at(x, 0.42 - 0.4 * x * x, z), paint2(0xc89010, 0xffe060, GOLD))
+        }
+    }
+    m
+}
+
+/// The chest lid, rounded, hinge at the origin; it goes towards +Z when closed.
+priv fn item_chest_lid(lod: u32) -> Model {
+    let m = Model {}
+    if lod == 2 {
+        m.add(item_blk(vec(0.0, 0.11, 0.4), vec(1.2, 0.22, 0.8)), paint2(0x6e4020, 0xc08040, WOOD))
+        return m
+    }
+    let lid = bloodshot.Mesh3D.slab_segs(vec(1.2, 0.22, 0.8), 0.1, if lod == 0 { 2u64 } else { 1 })
+    m.put(lid, at(0.0, 0.11, 0.4), paint2(0x6e4020, 0xc08040, WOOD))
+    m.put(tube(vec(-0.6, 0.0, 0.0), vec(0.6, 0.0, 0.0), 0.03, 0.03, item_sides(lod)), at(0.0, 0.0, 0.0), paint(0xd9a020, GOLD))
+    m.add(item_blk(vec(0.0, 0.225, 0.4), vec(0.12, 0.03, 0.82)), paint2(0xb07a12, 0xffdc5a, GOLD))
+    m
+}
+
+// ---- treasure -----------------------------------------------------------------------------------------------------
+
+/// A goblet, 0.5 m, gold, with three rubies in the bowl.
+priv fn item_goblet(lod: u32) -> Model {
+    let m = Model {}
+    let sides = item_sides(lod)
+    let gold = paint2(0xa8741a, 0xffd86b, GOLD)
+    let gb: [(f32, f32)] = [(0.0, 0.0), (0.12, 0.0), (0.13, 0.02), (0.06, 0.05), (0.03, 0.12), (0.03, 0.2), (0.09, 0.24), (0.14, 0.33),
+        (0.15, 0.42), (0.145, 0.5), (0.125, 0.5), (0.13, 0.42), (0.12, 0.34), (0.06, 0.28), (0.0, 0.28)]
+    if lod == 2 {
+        gb = [(0.0, 0.0), (0.12, 0.0), (0.03, 0.12), (0.03, 0.2), (0.14, 0.36), (0.13, 0.5), (0.0, 0.5)]
+    }
+    m.add(turned(gb, sides), gold)
+    if lod < 2 {
+        for i in 0..3u32 {
+            let a = i.to_f32() * 2.0944
+            m.add(ball(vec(0.125 * std.f32.cos(a), 0.36, 0.125 * std.f32.sin(a)), vec(0.035, 0.035, 0.035), 0), paint(0xd0102a, GEM))
+        }
+    }
+    m
+}
+
+/// A tribal golden mask, 0.6 m, standing, with turquoise and red stones: a bevelled plate with eye and mouth holes.
+priv fn item_mask(lod: u32) -> Model {
+    let m = Model {}
+    let outline = [bloodshot.pt2(-0.12, 0.6), bloodshot.pt2(0.12, 0.6), bloodshot.pt2(0.2, 0.5), bloodshot.pt2(0.22, 0.35), bloodshot.pt2(0.16, 0.18),
+        bloodshot.pt2(0.08, 0.04), bloodshot.pt2(-0.08, 0.04), bloodshot.pt2(-0.16, 0.18), bloodshot.pt2(-0.22, 0.35), bloodshot.pt2(-0.2, 0.5)]
+    let holes: Vec<Vec<bloodshot.Point2>> = []
+    if lod == 2 {
+        // far: a plain golden plate with the two stones
+        let flat = [bloodshot.pt2(-0.14, 0.6), bloodshot.pt2(0.14, 0.6), bloodshot.pt2(0.22, 0.35), bloodshot.pt2(0.1, 0.04), bloodshot.pt2(-0.1, 0.04), bloodshot.pt2(-0.22, 0.35)]
+        let plain: Vec<Vec<bloodshot.Point2>> = []
+        let fp = bloodshot.Mesh3D.extrude_polygon(flat, plain, bloodshot.ExtrudeOptions { depth: 0.07, bevel: 0.0, bevel_segments: 1, centered: true })
+        m.put(fp, at(0.0, 0.0, 0.05), paint2(0xa8741a, 0xffd55a, GOLD))
+        m.add(ball(vec(0.0, 0.4, 0.09), vec(0.05, 0.05, 0.04), 0), paint(0x2ec4b6, GEM))
+        m.add(ball(vec(0.0, 0.2, 0.09), vec(0.04, 0.04, 0.03), 0), paint(0xd0102a, GEM))
+        return m
+    }
+    let eye_l: Vec<bloodshot.Point2> = [bloodshot.pt2(-0.14, 0.42), bloodshot.pt2(-0.08, 0.48), bloodshot.pt2(-0.02, 0.42), bloodshot.pt2(-0.08, 0.36)]
+    let eye_r: Vec<bloodshot.Point2> = [bloodshot.pt2(0.02, 0.42), bloodshot.pt2(0.08, 0.48), bloodshot.pt2(0.14, 0.42), bloodshot.pt2(0.08, 0.36)]
+    let mouth: Vec<bloodshot.Point2> = [bloodshot.pt2(-0.07, 0.2), bloodshot.pt2(0.07, 0.2), bloodshot.pt2(0.04, 0.14), bloodshot.pt2(-0.04, 0.14)]
+    holes.push(eye_l)
+    holes.push(eye_r)
+    holes.push(mouth)
+    let plate = bloodshot.Mesh3D.extrude_polygon(outline, holes, bloodshot.ExtrudeOptions { depth: 0.07, bevel: if lod == 0 { 0.02 } else { 0.0 }, bevel_segments: 2, centered: true })
+    m.put(plate, at(0.0, 0.0, 0.05), paint2(0xa8741a, 0xffd55a, GOLD).speckled(0.2))
+    // a raised brow bar and a nose ridge, so the face is not a flat shield
+    m.add(item_blk(vec(0.0, 0.5, 0.1), vec(0.36, 0.05, 0.05)), paint2(0xa8741a, 0xffd55a, GOLD))
+    m.add(item_blk(vec(0.0, 0.33, 0.1), vec(0.05, 0.16, 0.05)), paint2(0xa8741a, 0xffd55a, GOLD))
+    m.add(ball(vec(0.0, 0.5, 0.12), vec(0.05, 0.05, 0.04), if lod == 0 { 1u32 } else { 0 }), paint(0x2ec4b6, GEM))
+    m.add(ball(vec(-0.17, 0.27, 0.1), vec(0.04, 0.04, 0.03), 0), paint(0xd0102a, GEM))
+    m.add(ball(vec(0.17, 0.27, 0.1), vec(0.04, 0.04, 0.03), 0), paint(0xd0102a, GEM))
+    m
+}
+
+/// A cut ruby, 0.35 m, in a gold ring.
+priv fn item_ruby(lod: u32) -> Model {
+    let m = Model {}
+    let sides = if lod == 0 { 8u64 } else if lod == 1 { 6 } else { 5 }
+    m.add(turned([(0.0, 0.0), (0.09, 0.03), (0.165, 0.1), (0.175, 0.12), (0.12, 0.18), (0.0, 0.2)], sides), paint(0xd7142a, GEM))
+    m.add(bloodshot.mesh_torus(0.16, 0.025, sides, 4), paint2(0xb07a12, 0xffdc5a, GOLD))
+    m
+}
+
+/// A necklace of big beads with a pendant, lying on a small cushion.
+priv fn item_necklace(lod: u32) -> Model {
+    let m = Model {}
+    m.add(item_blk(vec(0.0, 0.03, 0.0), vec(0.4, 0.06, 0.3)), paint2(0x8a1830, 0xc8304a, CLOTH))
+    if lod == 2 {
+        // far: a flat gold-and-turquoise ring of beads on the cushion
+        m.put(bloodshot.mesh_torus(0.16, 0.04, 6, 3), at(0.0, 0.09, 0.0), paint2(0xffc233, 0xffe98a, GOLD))
+        return m
+    }
+    let n = if lod == 0 { 8u32 } else { 6 }
+    let det = if lod == 0 { 1u32 } else { 0 }
+    for i in 0..n {
+        let a = i.to_f32() * 6.2831853 / n.to_f32()
+        let x = 0.16 * std.f32.sin(a)
+        let z = 0.11 * std.f32.cos(a)
+        let c = if i % 2 == 0 { 0xffc233 } else { 0x2ec4b6 }
+        m.add(ball(vec(x, 0.09, z), vec(0.04, 0.04, 0.04), det), paint2(lighter(c, 0.6), c, if i % 2 == 0 { GOLD } else { GEM }))
+    }
+    m.add(ball(vec(0.0, 0.07, 0.16), vec(0.05, 0.07, 0.035), det), paint(0x2ec4b6, GEM))
+    m
+}
+
+/// A golden monkey covering its eyes, 0.5 m.
+priv fn item_gold_monkey(lod: u32) -> Model {
+    let m = Model {}
+    let ls: Vec<Lump> = []
+    let g: u32 = 0xe0a72a
+    ls.push(item_lump(vec(0.0, 0.4, 0.0), vec(0.0, 0.4, 0.0), 0.13, 0.13, g, GOLD))
+    ls.push(item_lump(vec(0.0, 0.36, 0.1), vec(0.0, 0.36, 0.1), 0.06, 0.06, 0xffd76a, GOLD))
+    ls.push(item_lump(vec(-0.13, 0.43, 0.0), vec(-0.13, 0.43, 0.0), 0.04, 0.04, g, GOLD))
+    ls.push(item_lump(vec(0.13, 0.43, 0.0), vec(0.13, 0.43, 0.0), 0.04, 0.04, g, GOLD))
+    // the two hands over the eyes: pale and pushed forward so they read as hands
+    ls.push(item_lump(vec(-0.08, 0.43, 0.16), vec(-0.08, 0.43, 0.16), 0.055, 0.055, 0xffe27a, GOLD))
+    ls.push(item_lump(vec(0.08, 0.43, 0.16), vec(0.08, 0.43, 0.16), 0.055, 0.055, 0xffe27a, GOLD))
+    ls.push(item_lump(vec(0.0, 0.14, 0.0), vec(0.0, 0.22, 0.0), 0.1, 0.09, g, GOLD))
+    ls.push(item_lump(vec(-0.14, 0.2, 0.0), vec(-0.17, 0.1, 0.05), 0.05, 0.045, g, GOLD))
+    ls.push(item_lump(vec(0.14, 0.2, 0.0), vec(0.17, 0.1, 0.05), 0.05, 0.045, g, GOLD))
+    m.soft(ls, if lod == 0 { 11u32 } else if lod == 1 { 7 } else { 4 })
+    m
+}
+
+/// A thick coin, 0.3 m, standing up, its monkey face towards +Z, centre at 0.
+priv fn item_coin(lod: u32) -> Model {
+    let m = Model {}
+    let disc = turned([(0.0, 0.0), (0.12, 0.0), (0.15, 0.01), (0.15, 0.03), (0.12, 0.04), (0.0, 0.04)], if lod == 0 { 10u64 } else { 6 })
+    let stand = bloodshot.transform_axis_angle(vec(1.0, 0.0, 0.0), std.f32.PI * 0.5)
+    bloodshot.mesh_transform(mut disc, stand)
+    bloodshot.mesh_transform(mut disc, at(0.0, 0.0, -0.02))
+    m.add(disc, paint2(0xb07a12, 0xffdc5a, GOLD))
+    if lod < 2 {
+        let ls: Vec<Lump> = []
+        let g: u32 = 0xe8b030
+        ls.push(item_lump(vec(0.0, 0.0, 0.03), vec(0.0, 0.0, 0.03), 0.095, 0.095, g, GOLD))
+        ls.push(item_lump(vec(-0.1, 0.05, 0.02), vec(-0.1, 0.05, 0.02), 0.04, 0.04, g, GOLD))
+        ls.push(item_lump(vec(0.1, 0.05, 0.02), vec(0.1, 0.05, 0.02), 0.04, 0.04, g, GOLD))
+        ls.push(item_lump(vec(0.0, -0.04, 0.07), vec(0.0, -0.04, 0.07), 0.045, 0.045, 0xffd76a, GOLD))
+        m.soft(ls, if lod == 0 { 11u32 } else { 6 })
+        m.add(ball(vec(-0.035, 0.03, 0.115), vec(0.02, 0.02, 0.02), 0), paint(0x1a0f08, GEM))
+        m.add(ball(vec(0.035, 0.03, 0.115), vec(0.02, 0.02, 0.02), 0), paint(0x1a0f08, GEM))
+    }
+    m
+}
+
+/// A heap of coins 1.6 m wide with a goblet and gems in it.
+priv fn item_coin_pile(lod: u32) -> Model {
+    let m = Model {}
+    if lod == 2 {
+        // far: a gold heap with one red gem and one coin on top
+        m.add(turned([(0.8, 0.0), (0.55, 0.16), (0.25, 0.34), (0.0, 0.4)], 5), paint2(0xa8741a, 0xffd55a, GOLD))
+        m.add(tube(vec(0.0, 0.4, 0.0), vec(0.0, 0.43, 0.0), 0.14, 0.14, 4), paint2(0xc89010, 0xffe060, GOLD))
+        m.add(ball(vec(0.3, 0.3, 0.25), vec(0.05, 0.05, 0.05), 0), paint(0xd7142a, GEM))
+        return m
+    }
+    let sides = if lod == 0 { 8u64 } else { 6 }
+    m.add(turned([(0.8, 0.0), (0.75, 0.06), (0.6, 0.14), (0.4, 0.26), (0.2, 0.36), (0.0, 0.4)], sides), paint2(0xa8741a, 0xffd55a, GOLD).speckled(0.5))
+    let coins = if lod == 0 { 6u32 } else { 2 }
+    for i in 0..coins {
+        let r = 0.1 + 0.5 * item_rnd(i, 4)
+        let a = 6.2831853 * item_rnd(i, 5)
+        let y = 0.4 - 0.2 * r - 0.4 * r * r + 0.01
+        m.put(item_disc(0.12, 0.03, if lod == 0 { 8u64 } else { 5 }), at(r * std.f32.cos(a), y, r * std.f32.sin(a)), paint2(0xc89010, 0xffe060, GOLD))
+    }
+    m.join(item_goblet(lod + 1), at(0.0, 0.33, 0.0))
+    m.add(ball(vec(0.3, 0.29, 0.25), vec(0.05, 0.05, 0.05), if lod == 0 { 1u32 } else { 0 }), paint(0xd7142a, GEM))
+    if lod == 0 { m.add(ball(vec(-0.3, 0.27, 0.3), vec(0.045, 0.045, 0.045), 1), paint(0x2ec4b6, GEM)) }
+    m
+}
+
+// ---- camp and village ---------------------------------------------------------------------------------------------
+
+/// A loose earth heap 1.3 m wide with a red X of two planks on top.
+priv fn item_mound(lod: u32) -> Model {
+    let m = Model {}
+    let det = if lod == 0 { 2u32 } else if lod == 1 { 1 } else { 0 }
+    m.put(boulder(vec(0.65, 0.3, 0.65), 4, det, 0.12), at(0.0, 0.3, 0.0), paint2(0x5a3a1e, 0x9a6a3a, PLAIN).speckled(0.4).shaded(0.6))
+    if lod < 2 {
+        m.put(boulder(vec(0.12, 0.1, 0.12), 9, 0, 0.3), at(0.55, 0.1, 0.35), paint(0x7a5230, PLAIN))
+        m.put(boulder(vec(0.1, 0.08, 0.1), 13, 0, 0.3), at(-0.5, 0.08, -0.3), paint(0x6a4428, PLAIN))
+    }
+    m.put(item_blk(vec(0.0, 0.0, 0.0), vec(1.1, 0.07, 0.16)), at_yaw(0.0, 0.64, 0.0, 0.7, 1.0), paint(0xd42a2a, WOOD))
+    m.put(item_blk(vec(0.0, 0.0, 0.0), vec(1.1, 0.07, 0.16)), at_yaw(0.0, 0.64, 0.0, -0.7, 1.0), paint(0xd42a2a, WOOD))
+    m
+}
+
+/// A canvas explorer's tent, 3 x 2.4 m, striped flap, open to +Z.
+priv fn item_tent(lod: u32) -> Model {
+    let m = Model {}
+    let inside = vec(0.0, 0.5, 0.0)
+    let canvas = bloodshot.Mesh3D {}
+    let l0 = vec(-1.5, 0.0, -1.2)
+    let l1 = vec(-1.5, 0.0, 1.2)
+    let r0 = vec(1.5, 0.0, -1.2)
+    let r1 = vec(1.5, 0.0, 1.2)
+    let top0 = vec(0.0, 1.6, -1.2)
+    let top1 = vec(0.0, 1.6, 1.2)
+    item_quad(mut canvas, l0, l1, top1, top0, inside)
+    item_quad(mut canvas, top0, top1, r1, r0, inside)
+    item_tri(mut canvas, l0, top0, r0, inside)
+    item_tri(mut canvas, l1, vec(-0.45, 0.0, 1.2), top1, inside)
+    item_tri(mut canvas, r1, top1, vec(0.45, 0.0, 1.2), inside)
+    m.add(canvas, paint2(0xd9bf7a, 0xf2e2b0, CLOTH).shaded(0.7))
+    let bands = if lod == 2 { 3u32 } else { 6 }
+    let step = 1.6 / bands.to_f32()
+    for k in 0..bands {
+        let y0 = step * k.to_f32()
+        let y1 = y0 + step
+        let w0 = 0.45 * (1.0 - y0 / 1.6)
+        let w1 = 0.45 * (1.0 - y1 / 1.6)
+        let band = bloodshot.Mesh3D {}
+        item_quad(mut band, vec(-w0, y0, 1.2), vec(w0, y0, 1.2), vec(w1, y1, 1.2), vec(-w1, y1, 1.2), inside)
+        let col = if k % 2 == 0 { 0xc0392b } else { 0xf6ead0 }
+        m.add(band, paint(col, CLOTH).shaded(0.7))
+    }
+    m.add(tube(vec(0.0, 1.6, -1.2), vec(0.0, 0.0, -1.2), 0.03, 0.03, 5), paint(0x6b4a1a, BARK))
+    m
+}
+
+/// A campfire: stones in a ring, crossed logs and glowing embers.
+priv fn item_campfire(lod: u32) -> Model {
+    let m = Model {}
+    if lod == 2 {
+        // far: two stones, two logs in a cross and a glowing ember block
+        m.put(boulder(vec(0.16, 0.12, 0.16), 3, 0, 0.25), at(-0.3, 0.1, 0.1), paint(0x7d7a70, STONE))
+        m.put(boulder(vec(0.16, 0.12, 0.16), 5, 0, 0.25), at(0.3, 0.1, -0.1), paint(0x7d7a70, STONE))
+        m.add(item_blk(vec(0.0, 0.12, 0.0), vec(0.8, 0.12, 0.12)), paint2(0x5a3a1e, 0x8a5a2e, BARK))
+        m.add(item_blk(vec(0.0, 0.14, 0.0), vec(0.14, 0.1, 0.6)), paint2(0x5a3a1e, 0x8a5a2e, BARK))
+        m.add(item_blk(vec(0.0, 0.2, 0.0), vec(0.3, 0.12, 0.3)), paint(0xff6a10, GLOW))
+        return m
+    }
+    let stones = if lod == 0 { 8u32 } else { 5 }
+    for i in 0..stones {
+        let a = i.to_f32() * 6.2831853 / stones.to_f32()
+        m.put(boulder(vec(0.14, 0.1, 0.14), 3 + i, 0, 0.25), at(0.42 * std.f32.cos(a), 0.07, 0.42 * std.f32.sin(a)), paint(0x7d7a70, STONE))
+    }
+    let s = item_sides(lod)
+    m.add(tube(vec(-0.42, 0.1, -0.2), vec(0.42, 0.12, 0.2), 0.06, 0.06, s), paint2(0x5a3a1e, 0x8a5a2e, BARK))
+    m.add(tube(vec(-0.3, 0.12, 0.25), vec(0.35, 0.1, -0.25), 0.06, 0.06, s), paint2(0x5a3a1e, 0x8a5a2e, BARK))
+    m.add(ball(vec(0.0, 0.12, 0.0), vec(0.22, 0.07, 0.22), if lod == 0 { 1u32 } else { 0 }), paint(0xff6a10, GLOW))
+    m.add(ball(vec(0.06, 0.2, 0.03), vec(0.06, 0.05, 0.06), 0), paint(0xffc83a, GLOW))
+    m.add(ball(vec(-0.1, 0.18, -0.05), vec(0.05, 0.04, 0.05), 0), paint(0xffb020, GLOW))
+    m
+}
+
+/// A wooden crate, 0.9 m, with two rope loops and a stencilled banana.
+priv fn item_crate(lod: u32) -> Model {
+    let m = Model {}
+    m.add(item_blk(vec(0.0, 0.45, 0.0), vec(0.9, 0.9, 0.9)), paint2(0x8a5628, 0xc98a4a, WOOD))
+    let rope = paint(0xd9b26a, PLAIN).speckled(0.3)
+    let s = if lod == 2 { 3u64 } else { 5 }
+    let loops: [f32] = if lod == 2 { [0.45f32] } else { [0.2f32, 0.7] }
+    for y in loops {
+        let h = 0.46
+        m.add(tube(vec(-h, y, h), vec(h, y, h), 0.025, 0.025, s), rope)
+        m.add(tube(vec(h, y, h), vec(h, y, -h), 0.025, 0.025, s), rope)
+        m.add(tube(vec(h, y, -h), vec(-h, y, -h), 0.025, 0.025, s), rope)
+        m.add(tube(vec(-h, y, -h), vec(-h, y, h), 0.025, 0.025, s), rope)
+    }
+    if lod < 2 { m.join(item_banana(lod, 0.3), at(0.0, 0.45, 0.47)) }
+    m
+}
+
+/// A signpost, 1.8 m, with two crooked arrow boards.
+priv fn item_signpost(lod: u32) -> Model {
+    let m = Model {}
+    m.add(tube(vec(0.0, 0.0, 0.0), vec(0.0, 1.8, 0.0), 0.06, 0.05, item_sides(lod)), paint2(0x6e4020, 0xa8733c, BARK))
+    let arrow = [bloodshot.pt2(-0.4, -0.1), bloodshot.pt2(0.25, -0.1), bloodshot.pt2(0.45, 0.0), bloodshot.pt2(0.25, 0.1), bloodshot.pt2(-0.4, 0.1)]
+    let holes: Vec<Vec<bloodshot.Point2>> = []
+    let b1 = bloodshot.Mesh3D.extrude_polygon(arrow, holes, bloodshot.ExtrudeOptions { depth: 0.05, bevel: if lod == 0 { 0.01 } else { 0.0 }, centered: true })
+    bloodshot.mesh_transform(mut b1, bloodshot.transform_axis_angle(vec(0.0, 0.0, 1.0), 0.12))
+    m.put(b1, at(0.0, 1.45, 0.03), paint2(0xc0392b, 0xe85a4a, WOOD))
+    let b2 = bloodshot.Mesh3D.extrude_polygon(arrow, holes, bloodshot.ExtrudeOptions { depth: 0.05, bevel: if lod == 0 { 0.01 } else { 0.0 }, centered: true })
+    bloodshot.mesh_transform(mut b2, bloodshot.transform_axis_angle(vec(0.0, 1.0, 0.0), std.f32.PI))
+    bloodshot.mesh_transform(mut b2, bloodshot.transform_axis_angle(vec(0.0, 0.0, 1.0), -0.1))
+    m.put(b2, at(0.0, 1.05, 0.03), paint2(0x2a7ad8, 0x52a8f0, WOOD))
+    m
+}
+
+/// A small wooden boat, 4 m along Z, with an oar.
+priv fn item_boat(lod: u32) -> Model {
+    let m = Model {}
+    let hull = turned([(0.0, 0.0), (0.5, 0.02), (0.63, 0.14), (0.64, 0.3), (0.56, 0.3), (0.5, 0.12), (0.0, 0.1)], item_sides(lod))
+    bloodshot.mesh_transform(mut hull, bloodshot.Transform3D { x: vec(1.0, 0.0, 0.0), y: vec(0.0, 1.0, 0.0), z: vec(0.0, 0.0, 3.1), origin: vec(0.0, 0.0, 0.0) })
+    bloodshot.mesh_recompute_normals(mut hull)
+    m.add(hull, paint2(0x7a4420, 0xb07a40, WOOD))
+    m.add(item_blk(vec(0.0, 0.34, 0.0), vec(0.9, 0.04, 1.6)), paint(0xc08a50, WOOD))
+    if lod < 2 { m.add(hose([(0.62, 0.5, -0.8, 0.025), (0.72, 0.6, -0.2, 0.025), (0.85, 0.7, 0.5, 0.025)], item_sides(lod), 1), paint(0x8a5a2a, BARK)) }
+    m.add(item_blk(vec(0.9, 0.72, 0.6), vec(0.08, 0.24, 0.32)), paint(0xc08a50, WOOD))
+    m
+}
+
+/// A round stone ball, radius 1.7 m, carved bands and moss, so that rolling shows.
+priv fn item_boulder(lod: u32) -> Model {
+    let m = Model {}
+    let det = if lod == 0 { 2u32 } else if lod == 1 { 1 } else { 0 }
+    let seg = if lod == 0 { 16u64 } else if lod == 1 { 10 } else { 6 }
+    m.add(boulder(vec(1.7, 1.7, 1.7), 3, det, 0.02), paint2(0x7d7a70, 0x9a978a, STONE))
+    m.add(bloodshot.mesh_torus(1.7, 0.16, seg, 4), paint(0x5c5a50, STONE))
+    let tilt = bloodshot.transform_axis_angle(vec(1.0, 0.0, 0.0), 0.6)
+    let band = bloodshot.mesh_torus(1.7, 0.16, seg, 4)
+    bloodshot.mesh_transform(mut band, tilt)
+    if lod < 2 { m.add(band, paint(0x5c5a50, STONE)) }
+    if lod < 2 {
+        m.add(ball(vec(0.9, 1.25, 0.5), vec(0.42, 0.26, 0.36), if lod == 0 { 1u32 } else { 0 }), paint(0x4f8a2a, LEAF))
+        m.add(ball(vec(-0.6, 1.3, -0.8), vec(0.36, 0.24, 0.32), if lod == 0 { 1u32 } else { 0 }), paint(0x4f8a2a, LEAF))
+    }
+    m
+}
+
+/// A dart, 0.7 m along Z, tip towards +Z, red feathers.
+priv fn item_dart(lod: u32) -> Model {
+    let m = Model {}
+    let s = item_sides(lod)
+    m.add(tube(vec(0.0, 0.0, -0.3), vec(0.0, 0.0, 0.3), 0.012, 0.012, s), paint(0x8a5a2a, BARK))
+    m.add(tube(vec(0.0, 0.0, 0.3), vec(0.0, 0.0, 0.36), 0.022, 0.0, s), paint(0xd8d0b8, PLAIN))
+    let red = paint(0xd7263d, LEAF)
+    m.add(leaf(vec(0.0, 0.0, -0.22), std.f32.PI * 0.5, 0.0, 0.1, 0.12, 0.0, 2), red)
+    m.add(leaf(vec(0.0, 0.0, -0.22), -std.f32.PI * 0.5, 0.0, 0.1, 0.12, 0.0, 2), red)
+    m.add(leaf(vec(0.0, 0.0, -0.22), 0.0, 1.5707963, 0.1, 0.12, 0.0, 2), red)
+    m.add(leaf(vec(0.0, 0.0, -0.22), 0.0, -1.5707963, 0.1, 0.12, 0.0, 2), red)
+    m
+}
+
+/// A piece of liana, 1 m, from y = 0 down to y = -1, two twisted strands and one leaf.
+priv fn item_rope(lod: u32) -> Model {
+    let m = Model {}
+    let sides = if lod == 0 { 6u64 } else if lod == 1 { 5 } else { 4 }
+    let steps = if lod == 0 { 1u64 } else { 1 }
+    let a: [(f32, f32, f32, f32)] = [
+        (0.025, 0.0, 0.0, 0.028), (0.0, -0.14, 0.025, 0.028), (-0.025, -0.28, 0.0, 0.028), (0.0, -0.42, -0.025, 0.028),
+        (0.025, -0.56, 0.0, 0.028), (0.0, -0.7, 0.025, 0.028), (-0.025, -0.84, 0.0, 0.028), (0.0, -1.0, -0.025, 0.028)]
+    let b: [(f32, f32, f32, f32)] = [
+        (-0.025, 0.0, 0.0, 0.028), (0.0, -0.14, -0.025, 0.028), (0.025, -0.28, 0.0, 0.028), (0.0, -0.42, 0.025, 0.028),
+        (-0.025, -0.56, 0.0, 0.028), (0.0, -0.7, -0.025, 0.028), (0.025, -0.84, 0.0, 0.028), (0.0, -1.0, 0.025, 0.028)]
+    if lod == 2 {
+        // far: the same two strands with fewer bends
+        let a2: [(f32, f32, f32, f32)] = [(0.025, 0.0, 0.0, 0.028), (-0.025, -0.28, 0.0, 0.028), (0.025, -0.56, 0.0, 0.028), (0.0, -1.0, 0.025, 0.028)]
+        let b2: [(f32, f32, f32, f32)] = [(-0.025, 0.0, 0.0, 0.028), (0.025, -0.28, 0.0, 0.028), (-0.025, -0.56, 0.0, 0.028), (0.0, -1.0, -0.025, 0.028)]
+        m.add(hose(a2, 4, 1), paint2(0x3f7a2a, 0x6fa84a, BARK))
+        m.add(hose(b2, 4, 1), paint2(0x4a8a30, 0x7fb84f, BARK))
+        return m
+    }
+    m.add(hose(a, sides, steps), paint2(0x3f7a2a, 0x6fa84a, BARK))
+    m.add(hose(b, sides, steps), paint2(0x4a8a30, 0x7fb84f, BARK))
+    if lod < 2 { m.add(leaf(vec(0.0, -0.5, 0.03), 0.5, 0.4, 0.2, 0.09, 1.0, 3), paint(0x3fa34d, LEAF)) }
+    m
+}
+
+/// A puffy red heart, 0.45 m, centre at 0.
+priv fn item_heart(lod: u32) -> Model {
+    let m = Model {}
+    let ls: Vec<Lump> = []
+    let c: u32 = 0xe0203a
+    ls.push(item_lump(vec(-0.11, 0.1, 0.0), vec(-0.11, 0.1, 0.0), 0.14, 0.14, c, PLAIN))
+    ls.push(item_lump(vec(0.11, 0.1, 0.0), vec(0.11, 0.1, 0.0), 0.14, 0.14, c, PLAIN))
+    ls.push(item_lump(vec(-0.02, 0.04, 0.0), vec(0.0, -0.18, 0.0), 0.12, 0.02, c, PLAIN))
+    m.soft(ls, if lod == 0 { 11u32 } else if lod == 1 { 7 } else { 4 })
+    m
+}
+
+/// Seven coconuts in a heap.
+priv fn item_coconut_pile(lod: u32) -> Model {
+    let m = Model {}
+    if lod == 2 {
+        // far: a brown heap with two coconuts on top
+        m.add(turned([(0.4, 0.0), (0.34, 0.22), (0.2, 0.5), (0.0, 0.8)], 5), paint2(0x4a2a12, 0xa26f3c, PLAIN).speckled(0.4))
+        m.join(item_coconut(2, 0), at(-0.14, 0.5, 0.06))
+        m.join(item_coconut(2, 0), at(0.14, 0.5, 0.06))
+        return m
+    }
+    let det = if lod == 0 { 1u32 } else { 0 }
+    let spots = if lod == 0 { 1u32 } else { 0 }
+    let pos: [(f32, f32, f32)] = [(-0.18, 0.17, -0.1), (0.18, 0.17, -0.1), (0.0, 0.17, 0.2), (-0.09, 0.44, 0.05), (0.09, 0.44, 0.05), (0.0, 0.44, -0.14), (0.0, 0.7, 0.0)]
+    for i in 0..7u32 {
+        let p = pos[i.to_u64()]
+        // the three in front carry the eye spots at full detail, the rest are plain
+        m.join(item_coconut(if lod == 0 && i < 3 { 0u32 } else { 2 }, det), at(p.0, p.1, p.2))
+    }
+    m
+}
+
+/// A butterfly, 0.3 m, flat wings in blue and orange, body along Z.
+priv fn item_butterfly(lod: u32) -> Model {
+    let m = Model {}
+    let blue = paint2(0x1e7bff, 0x6fd0ff, LEAF)
+    let orange = paint2(0xff7a00, 0xffc233, LEAF)
+    for s in [-1.0f32, 1.0] {
+        let root = vec(0.01 * s, 0.02, 0.0)
+        m.add(leaf(root, s * (1.5707963 - 0.35), 0.25, 0.15, 0.13, 0.0, if lod == 2 { 2u64 } else { 3 }), blue)
+        m.add(leaf(root, s * (1.5707963 + 0.35), 0.2, 0.13, 0.11, 0.0, if lod == 2 { 2u64 } else { 3 }), orange)
+    }
+    m.add(tube(vec(0.0, 0.02, -0.12), vec(0.0, 0.02, 0.12), 0.018, 0.016, if lod == 2 { 3u64 } else { item_sides(lod) }), paint(0x3a2a20, BARK))
+    if lod < 2 {
+        m.add(hose([(0.0, 0.03, 0.1, 0.006), (0.02, 0.07, 0.14, 0.005), (0.04, 0.1, 0.15, 0.004)], 4, 1), paint(0x2a1a10, PLAIN))
+        m.add(hose([(0.0, 0.03, 0.1, 0.006), (-0.02, 0.07, 0.14, 0.005), (-0.04, 0.1, 0.15, 0.004)], 4, 1), paint(0x2a1a10, PLAIN))
+    }
+    m
+}
+
+/// A parrot sitting, 0.6 m, red, blue and yellow, with a long tail.
+priv fn item_parrot(lod: u32) -> Model {
+    let m = Model {}
+    if lod == 2 {
+        // far: red body and head as two balls, blue tail, yellow beak dot
+        m.add(ball(vec(0.0, 0.3, 0.0), vec(0.12, 0.15, 0.12), 0), paint2(0xd62828, 0xff4040, FUR))
+        m.add(ball(vec(0.0, 0.47, 0.03), vec(0.1, 0.1, 0.1), 0), paint2(0xd62828, 0xff4040, FUR))
+        m.add(hose([(0.0, 0.16, -0.08, 0.045), (0.0, 0.05, -0.3, 0.032), (0.0, 0.0, -0.42, 0.022)], 3, 1), paint2(0x1f6fd1, 0x3aa0ff, FUR))
+        return m
+    }
+    let ls: Vec<Lump> = []
+    let red: u32 = 0xd62828
+    let blue: u32 = 0x1f6fd1
+    ls.push(item_lump(vec(0.0, 0.26, 0.0), vec(0.0, 0.34, 0.02), 0.12, 0.1, red, FUR))
+    ls.push(item_lump(vec(0.0, 0.26, 0.08), vec(0.0, 0.26, 0.08), 0.09, 0.09, 0xffd23f, FUR))
+    ls.push(item_lump(vec(0.0, 0.47, 0.03), vec(0.0, 0.47, 0.03), 0.1, 0.1, red, FUR))
+    ls.push(item_lump(vec(0.0, 0.44, 0.13), vec(0.0, 0.4, 0.18), 0.04, 0.02, 0xffc83a, FUR))
+    ls.push(item_lump(vec(-0.1, 0.3, -0.02), vec(-0.12, 0.18, -0.06), 0.06, 0.04, blue, FUR))
+    ls.push(item_lump(vec(0.1, 0.3, -0.02), vec(0.12, 0.18, -0.06), 0.06, 0.04, blue, FUR))
+    m.soft(ls, if lod == 0 { 11u32 } else if lod == 1 { 5 } else { 3 })
+    m.add(hose([(0.0, 0.16, -0.08, 0.045), (0.0, 0.05, -0.3, 0.032), (0.0, 0.0, -0.42, 0.022)], item_sides(lod), 2), paint2(0x1f6fd1, 0x3aa0ff, FUR))
+    m.add(ball(vec(-0.05, 0.5, 0.13), vec(0.03, 0.03, 0.03), 0), paint(0xffffff, GEM))
+    m.add(ball(vec(0.05, 0.5, 0.13), vec(0.03, 0.03, 0.03), 0), paint(0xffffff, GEM))
+    m
+}
+
+/// A wall torch, 0.8 m tall, its back against z = 0, with a glowing flame.
+priv fn item_torch(lod: u32) -> Model {
+    let m = Model {}
+    let s = if lod == 2 { 3u64 } else { item_sides(lod) }
+    m.add(item_blk(vec(0.0, 0.22, 0.03), vec(0.14, 0.44, 0.06)), paint2(0x6e4020, 0xa8733c, WOOD))
+    m.add(tube(vec(0.0, 0.42, 0.06), vec(0.0, 0.58, 0.22), 0.025, 0.025, s), paint(0x6b4a1a, BARK))
+    let bowl = Model {}
+    bowl.add(turned([(0.0, 0.0), (0.09, 0.0), (0.1, 0.06), (0.09, 0.1), (0.0, 0.1)], s), paint2(0xb07a12, 0xffdc5a, GOLD))
+    m.join(bowl, at(0.0, 0.6, 0.24))
+    m.add(ball(vec(0.0, 0.7, 0.24), vec(0.08, 0.12, 0.08), if lod == 0 { 1u32 } else { 0 }), paint(0xff9a2a, GLOW))
+    if lod < 2 { m.add(ball(vec(0.0, 0.69, 0.24), vec(0.04, 0.06, 0.04), 0), paint(0xffe07a, GLOW)) }
+    m
+}
+
+/// A throne, 3 m high, wood and gold, with palm leaves and coconuts, seat at 1 m, facing +Z.
+priv fn item_throne(lod: u32) -> Model {
+    let m = Model {}
+    let wood = paint2(0x6e4020, 0xa8733c, WOOD)
+    let gold = paint2(0xb07a12, 0xffdc5a, GOLD)
+    if lod == 2 {
+        // far: seat, back, gold crest and three palm fronds
+        m.add(item_blk(vec(0.0, 1.0, 0.0), vec(1.2, 0.14, 1.0)), wood)
+        m.add(item_blk(vec(0.0, 0.5, -0.4), vec(1.0, 1.0, 0.3)), wood)
+        m.add(item_blk(vec(0.0, 2.0, -0.45), vec(1.2, 2.0, 0.12)), wood)
+        m.add(item_blk(vec(0.0, 2.95, -0.45), vec(1.3, 0.1, 0.16)), gold)
+        for i in 0..3u32 {
+            let yaw = i.to_f32() * 2.0944
+            m.add(leaf(vec(0.0, 2.95, -0.45), yaw, 0.6, 0.9, 0.22, 1.6, 2), paint2(0x2f8f3a, 0x8fd14f, LEAF))
+        }
+        return m
+    }
+    m.add(item_blk(vec(0.0, 1.0, 0.0), vec(1.2, 0.14, 1.0)), wood)
+    for x in [-0.5f32, 0.5] {
+        for z in [-0.4f32, 0.4] {
+            m.add(item_blk(vec(x, 0.47, z), vec(0.14, 0.94, 0.14)), wood)
+        }
+    }
+    m.add(item_blk(vec(0.0, 2.0, -0.45), vec(1.2, 2.0, 0.12)), wood)
+    m.add(item_blk(vec(0.0, 2.95, -0.45), vec(1.3, 0.1, 0.16)), gold)
+    m.add(item_blk(vec(-0.6, 2.0, -0.45), vec(0.08, 2.0, 0.16)), gold)
+    m.add(item_blk(vec(0.6, 2.0, -0.45), vec(0.08, 2.0, 0.16)), gold)
+    m.add(ball(vec(0.0, 2.5, -0.38), vec(0.12, 0.12, 0.08), if lod == 0 { 1u32 } else { 0 }), gold)
+    for x in [-0.62f32, 0.62] {
+        m.add(item_blk(vec(x, 1.3, 0.0), vec(0.14, 0.12, 0.9)), wood)
+        m.add(item_blk(vec(x, 1.15, 0.4), vec(0.12, 0.3, 0.12)), gold)
+    }
+    let n = if lod == 0 { 7u32 } else { 4 }
+    for i in 0..n {
+        let yaw = i.to_f32() * 6.2831853 / n.to_f32()
+        m.add(leaf(vec(0.0, 2.95, -0.45), yaw, 0.6, 0.9, 0.22, 1.6, 4), paint2(0x2f8f3a, 0x8fd14f, LEAF).swaying(0.2, 0.3))
+    }
+    m.join(item_coconut(if lod == 0 { 0u32 } else { 2 }, 0), at(-0.5, 2.92, -0.4))
+    m.join(item_coconut(if lod == 0 { 0u32 } else { 2 }, 0), at(0.5, 2.92, -0.4))
+    m
+}
+
+/// A plain box by centre and size, for props that need no bevel.
+priv fn item_blk(c: bloodshot.V3, s: bloodshot.V3) -> bloodshot.Mesh3D { item_box_at(c.x, c.y, c.z, s.x, s.y, s.z) }

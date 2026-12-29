@@ -1,0 +1,10 @@
+namespace game
+@export("ck_model") pub fn model_out(kind: u32, lod: u32, mut verts: [Vert], mut idx: [u32], mut info: [u32]) {
+    let m = build_model(kind, lod)
+    info[0] = m.verts.len().to_u32()
+    info[1] = m.idx.len().to_u32()
+    if m.verts.len() > verts.len || m.idx.len() > idx.len { return }
+    for i in 0..m.verts.len() { verts[i] = m.verts[i] }
+    for i in 0..m.idx.len() { idx[i] = m.idx[i] }
+}
+pub fn main() {}

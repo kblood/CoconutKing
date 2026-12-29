@@ -1,0 +1,6 @@
+/// Bloodshot's closed-form springs and easing curves, unchanged.
+Package {
+    name: "motion"
+    src: "."
+    caps: []
+}

@@ -1,0 +1,206 @@
+/// Everything that changes while playing. One flat block without pointers: JavaScript owns the memory and hands it to every call.
+namespace game
+
+pub const APES: u64 = 14
+pub const NUTS: u64 = 40
+pub const PICKS: u64 = 140
+pub const PARTS: u64 = 640
+pub const DARTS: u64 = 16
+pub const TILES: u64 = 12
+pub const VINES: u64 = 5
+pub const DRAWS: u64 = 720
+pub const EVENTS: u64 = 48
+
+/// What the hero does right now.
+pub const WALKING: u32 = 0
+pub const SWINGING: u32 = 1
+pub const SWIMMING: u32 = 2
+pub const DIGGING: u32 = 3
+pub const CHEERING: u32 = 4
+
+@derive(Copy) @repr(C)
+pub struct Hero {
+    pub p: bloodshot.V3
+    pub v: bloodshot.V3
+    pub yaw: f32
+    pub ground: f32
+    pub on_ground: u32
+    pub coyote: f32
+    pub jump_wish: f32
+    pub act: u32
+    pub act_t: f32
+    pub stride: f32
+    pub speed: f32
+    pub hearts: i32
+    pub safe_t: f32
+    pub nuts: i32
+    pub bananas: i32
+    pub throw_t: f32
+    pub cool: f32
+    pub safe: bloodshot.V3
+    pub vine: u32
+    pub vine_free: f32
+    pub steady: f32
+    pub squash: motion.Value
+    pub lean: motion.Value
+    pub hat: motion.Value
+    pub hurt_t: f32
+    pub idle: f32
+}
+/// Monkey moods.
+pub const SITS: u32 = 0
+pub const AIMS: u32 = 1
+pub const DIZZY: u32 = 2
+pub const BEGS: u32 = 3
+pub const GUIDES: u32 = 4
+pub const POINTS: u32 = 5
+pub const DANCES: u32 = 6
+@derive(Copy) @repr(C)
+pub struct Ape {
+    pub p: bloodshot.V3
+    pub v: bloodshot.V3
+    pub yaw: f32
+    pub mood: u32
+    pub t: f32
+    pub cool: f32
+    pub stride: f32
+    pub goal: u32
+    pub throw_t: f32
+    pub air: u32
+    pub squash: motion.Value
+    pub flash: f32
+    pub talk: f32
+}
+@derive(Copy) @repr(C)
+pub struct Nut { pub p: bloodshot.V3, pub v: bloodshot.V3, pub life: f32, pub from_ape: u32, pub spin: f32, pub live: u32 }
+/// Something to pick up: 0 nothing, else the kind of model.
+@derive(Copy) @repr(C)
+pub struct Pick { pub p: bloodshot.V3, pub kind: u32, pub wait: f32, pub once: u32 }
+@derive(Copy) @repr(C)
+pub struct Part { pub p: bloodshot.V3, pub v: bloodshot.V3, pub life: f32, pub full: f32, pub size: f32, pub kind: u32, pub color: u32 }
+@derive(Copy) @repr(C)
+pub struct Dart { pub p: bloodshot.V3, pub dir: f32, pub wait: f32, pub live: u32 }
+@derive(Copy) @repr(C)
+pub struct Tile { pub t: f32, pub fall: f32, pub gone: u32 }
+@derive(Copy) @repr(C)
+pub struct Vine { pub top: bloodshot.V3, pub len: f32, pub a: f32, pub w: f32, pub busy: u32 }
+/// One thing to draw this frame that is not part of the garden.
+@derive(Copy) @repr(C)
+pub struct Draw { pub m: [f32; 12], pub kind: u32, pub tint: u32, pub bone: u32, pub glow: f32 }
+@derive(Copy) @repr(C)
+pub struct Event { pub id: u32, pub a: u32, pub b: u32, pub v: f32, pub p: bloodshot.V3 }
+
+@derive(Copy) @repr(C)
+pub struct Game {
+    pub time: f32
+    pub dt: f32
+    pub rng: Rng
+    /// 0 title, 1 playing, 2 the circle closes, 3 the party.
+    pub phase: u32
+    pub phase_t: f32
+    pub clock: f32
+    pub hero: Hero
+    pub cam_yaw: f32
+    pub cam_pitch: f32
+    pub cam_dist: f32
+    pub cam_p: bloodshot.V3
+    pub cam_look: bloodshot.V3
+    pub cam_rest: f32
+    pub shake: f32
+    pub apes: [Ape; 14]
+    pub nuts: [Nut; 40]
+    pub picks: [Pick; 140]
+    pub parts: [Part; 640]
+    pub next_part: u32
+    pub darts: [Dart; 16]
+    pub tiles: [Tile; 12]
+    pub vines: [Vine; 5]
+    pub plate_t: [f32; 6]
+    pub ball_state: u32
+    pub ball: bloodshot.V3
+    pub ball_v: bloodshot.V3
+    pub ball_turn: f32
+    /// Bits: treasures found, treasures a monkey has shown.
+    pub found: u32
+    pub shown: u32
+    /// Idols: 0 in its temple, 1 carried, 2 in the gate.
+    pub idols: [u32; 3]
+    pub fed: u32
+    pub fall_open: f32
+    pub gate: f32
+    pub bridge: f32
+    pub told: u32
+    pub king_t: f32
+    pub prize: u32
+    pub prize_t: f32
+    pub prize_p: bloodshot.V3
+    pub prompt: u32
+    pub aim: bloodshot.V3
+    pub aim_on: u32
+    pub jump_was: u32
+    pub throw_was: u32
+    pub use_was: u32
+    pub draws: [Draw; 720]
+    pub ndraw: u32
+    pub ev: [Event; 48]
+    pub nev: u32
+}
+
+/// Events for the page.
+pub const EV_SOUND: u32 = 1
+pub const EV_SAY: u32 = 2
+pub const EV_TOAST: u32 = 3
+pub const EV_FOUND: u32 = 4
+pub const EV_HURT: u32 = 5
+pub const EV_WIPE: u32 = 6
+pub const EV_END: u32 = 7
+pub const EV_SAVE: u32 = 8
+
+pub fn emit(mut g: Game, id: u32, a: u32, b: u32, v: f32, p: bloodshot.V3) {
+    if g.nev.to_u64() >= EVENTS { return }
+    g.ev[g.nev.to_u64()] = Event { id, a, b, v, p }
+    g.nev += 1
+}
+pub fn sound(mut g: Game, id: u32, p: bloodshot.V3, loud: f32) { emit(mut g, EV_SOUND, id, 0, loud, p) }
+pub fn say(mut g: Game, who: u32, text: u32) { emit(mut g, EV_SAY, who, text, 5.0, vec(0.0, 0.0, 0.0)) }
+pub fn toast(mut g: Game, text: u32, icon: u32) { emit(mut g, EV_TOAST, text, icon, 0.0, vec(0.0, 0.0, 0.0)) }
+
+/// A thing at a frame of its own.
+pub fn show(mut g: Game, kind: u32, t: bloodshot.Transform3D, tint: u32, bone: u32, glow: f32) {
+    if g.ndraw.to_u64() >= DRAWS { return }
+    g.draws[g.ndraw.to_u64()] = Draw { m: [t.x.x, t.y.x, t.z.x, t.origin.x, t.x.y, t.y.y, t.z.y, t.origin.y, t.x.z, t.y.z, t.z.z, t.origin.z], kind, tint, bone, glow }
+    g.ndraw += 1
+}
+
+// ---- particles -----------------------------------------------------------------------------------------------------
+/// Pictures the shader knows: 0 soft puff, 1 leaf, 2 drop, 3 star, 4 spark, 5 chip, 6 ring, 7 confetti.
+pub fn part(mut g: Game, kind: u32, p: bloodshot.V3, v: bloodshot.V3, life: f32, size: f32, color: u32) {
+    g.parts[(g.next_part % 640).to_u64()] = Part { p, v, life, full: life, size, kind, color }
+    g.next_part = (g.next_part + 1) % 640
+}
+pub fn burst(mut g: Game, kind: u32, n: u32, p: bloodshot.V3, speed: f32, up: f32, life: f32, size: f32, color: u32) {
+    for i in 0..n {
+        let a = g.rng.range(0.0, std.f32.TAU)
+        let s = speed * g.rng.range(0.35, 1.0)
+        let l = life * g.rng.range(0.6, 1.0)
+        let z = size * g.rng.range(0.6, 1.2)
+        let u = up * g.rng.range(0.4, 1.0)
+        part(mut g, kind, p, vec(std.f32.sin(a) * s, u, std.f32.cos(a) * s), l, z, color)
+    }
+}
+pub fn parts_move(mut g: Game, hs: [f32]) {
+    let dt = g.dt
+    for i in 0..PARTS {
+        if g.parts[i].life <= 0.0 { continue }
+        let q = g.parts[i]
+        q.life -= dt
+        let heavy = if q.kind == 0 { -0.6f32 } else if q.kind == 1 { 1.6 } else if q.kind == 3 || q.kind == 6 { 0.0 } else if q.kind == 4 { 5.0 } else if q.kind == 7 { 3.0 } else { 13.0 }
+        let drag = if q.kind == 0 || q.kind == 4 || q.kind == 1 || q.kind == 7 { 2.4f32 } else { 0.4 }
+        q.v = q.v.mul(1.0 - std.f32.min(0.9, drag * dt))
+        q.v.y -= heavy * dt
+        if q.kind == 1 || q.kind == 7 { q.v.x += std.f32.sin(q.life * 5.0 + i.to_f32()) * 3.0 * dt; q.v.z += std.f32.cos(q.life * 4.0 + i.to_f32()) * 3.0 * dt }
+        q.p = q.p.add(q.v.mul(dt))
+        if q.kind == 5 { let y = height_at(hs, q.p.x, q.p.z) + 0.04; if q.p.y < y && q.v.y < 0.0 { q.p.y = y; q.v = vec(q.v.x * 0.5, -q.v.y * 0.35, q.v.z * 0.5) } }
+        g.parts[i] = q
+    }
+}

@@ -1,0 +1,26 @@
+/// What the modelling files need from the rest of Bloodshot, copied from `core/time.blood`,
+/// `scene/scene3d.blood`, `scene/camera/viewfinder.blood` and `pkg/ui/gpu/abi.blood` (MIT, see LICENSE).
+namespace bloodshot
+
+@derive(Eq, Show)
+pub struct Error { pub kind: ErrorKind, pub detail: str }
+@derive(Copy, Eq, Show)
+pub enum ErrorKind { Io, Verify, InvalidInput, BudgetExceeded }
+pub fn err(kind: ErrorKind, detail: str) -> Error { Error { kind, detail: detail.clone() } }
+
+@derive(Copy, Eq, Hash)
+pub struct MeshId { pub index: u32 }
+@derive(Copy)
+pub struct Map3D { pub index: u32 = 0u32 }
+
+@inline pub fn V3.dot(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+@inline pub fn clamp01(x: f32) -> f32 { if !(x > 0.0) { 0.0 } else if x >= 1.0 { 1.0 } else { x } }
+pub fn srgb_u8_to_linear(v: u8) -> f32 {
+    let c = v.to_f32() / 255.0
+    if c <= 0.04045 { c / 12.92 } else { std.f32.pow((c + 0.055) / 1.055, 2.4) }
+}
+/// C2 smootherstep on `[0, 1]`.
+@inline pub fn smoother(u: f32) -> f32 {
+    let x = clamp01(u)
+    x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
+}

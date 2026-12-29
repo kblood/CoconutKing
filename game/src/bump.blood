@@ -1,0 +1,88 @@
+/// Bumping into things and standing on them. `ks` is the table of kinds, `COLS` numbers each.
+namespace game
+
+pub const COLS: u64 = 12
+pub const K_NEAR: u64 = 0
+pub const K_MID: u64 = 1
+pub const K_FAR: u64 = 2
+pub const K_SHADOW: u64 = 3
+pub const K_SOLID: u64 = 4
+pub const K_A: u64 = 5
+pub const K_B: u64 = 6
+pub const K_H: u64 = 7
+/// Filled in when the models are built: the radius round the up axis, the lowest and the highest point.
+pub const K_R: u64 = 8
+pub const K_LO: u64 = 9
+pub const K_HI: u64 = 10
+
+pub fn rules_out(mut ks: [f32]) {
+    for i in 0..KINDS {
+        let r = rule(i)
+        let o = i.to_u64() * COLS
+        ks[o] = r.near; ks[o + 1] = r.mid; ks[o + 2] = r.far; ks[o + 3] = if r.shadow { 1.0 } else { 0.0 }
+        ks[o + 4] = r.solid.to_f32(); ks[o + 5] = r.a; ks[o + 6] = r.b; ks[o + 7] = r.h
+        ks[o + 8] = 1.0; ks[o + 9] = 0.0; ks[o + 10] = 1.0
+    }
+}
+
+/// Where a round body stands or bumps.
+@derive(Copy)
+pub struct Touch { pub p: bloodshot.V3, pub floor: f32, pub hit: bool }
+
+/// Pushes a round body (radius `r`, feet at p.y, `tall`) out of the things around it, and finds the highest top under its feet.
+pub fn touch(st: [Inst], cs: [u32], ks: [f32], p0: bloodshot.V3, r: f32, tall: f32, step: f32) -> Touch {
+    let p = p0
+    let floor: f32 = -1.0e6
+    let hit = false
+    let ci = std.f32.clamp((p.x + HALF) / CELL, 1.0, 22.0).to_u64()
+    let cj = std.f32.clamp((p.z + HALF) / CELL, 1.0, 22.0).to_u64()
+    for j in cj - 1..cj + 2 { for c in j * CELLS + ci - 1..j * CELLS + ci + 2 {
+        for i in cs[c].to_u64()..cs[c + 1].to_u64() {
+            let o = st[i].kind.to_u64() * COLS
+            let solid = ks[o + K_SOLID]
+            if solid == 0.0 { continue }
+            let q = st[i]
+            let dx = p.x - q.p.x
+            let dz = p.z - q.p.z
+            let top = q.p.y + ks[o + K_H] * q.s * q.sy
+            let low = if ks[o + K_H] == 0.0 { q.p.y - 14.0 } else { q.p.y }
+            if p.y > top + 1.5 || p.y + tall < low { continue }
+            if solid == 1.0 {
+                let a = ks[o + K_A] * q.s
+                let d2 = dx * dx + dz * dz
+                if d2 > (a + r) * (a + r) { continue }
+                let d = std.f32.sqrt(d2)
+                if p.y > top - step { if d < a + r * 0.4 { floor = std.f32.max(floor, top) } } else if d > 0.001 {
+                    p.x += dx / d * (a + r - d); p.z += dz / d * (a + r - d); hit = true
+                }
+            } else {
+                let (sn, cn) = std.f32.sin_cos(q.yaw)
+                let lx = dx * cn - dz * sn
+                let lz = dx * sn + dz * cn
+                let a = ks[o + K_A] * q.s
+                let b = ks[o + K_B] * q.s
+                let ex = std.f32.abs(lx) - a
+                let ez = std.f32.abs(lz) - b
+                if ex > r || ez > r { continue }
+                if p.y > top - step { if ex < r * 0.4 && ez < r * 0.4 { floor = std.f32.max(floor, top) }; continue }
+                // Out through the nearest side.
+                if ex > ez { lx = (if lx < 0.0 { -1.0f32 } else { 1.0 }) * (a + r) } else { lz = (if lz < 0.0 { -1.0f32 } else { 1.0 }) * (b + r) }
+                p.x = q.p.x + lx * cn + lz * sn
+                p.z = q.p.z - lx * sn + lz * cn
+                hit = true
+            }
+        }
+    } }
+    Touch { p, floor, hit }
+}
+/// Moves over the ground: too steep a step up stops that direction, so one slides along walls.
+pub fn slide(hs: [f32], p: bloodshot.V3, dx: f32, dz: f32, climb: f32) -> (bloodshot.V3, bool) {
+    let q = p
+    let hit = false
+    let lead: f32 = 0.28
+    let sx = if dx > 0.0 { lead } else if dx < 0.0 { -lead } else { 0.0f32 }
+    let sz = if dz > 0.0 { lead } else if dz < 0.0 { -lead } else { 0.0f32 }
+    if height_at(hs, q.x + dx + sx, q.z) < p.y + climb { q.x += dx } else { hit = true }
+    if height_at(hs, q.x, q.z + dz + sz) < p.y + climb { q.z += dz } else { hit = true }
+    (q, hit)
+}

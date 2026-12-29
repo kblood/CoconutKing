@@ -1,0 +1,6 @@
+/// The modelling half of Bloodshot (mesh builders, SDF meshing), cut out of the studio so it runs in WebAssembly.
+Package {
+    name: "bloodshot"
+    src: "."
+    caps: []
+}

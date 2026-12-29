@@ -1,0 +1,195 @@
+/// Everything the page may call. Memory belongs to the page: it asks `blood_alloc` for it and passes it in.
+namespace game
+
+/// Builds one model. Fills as much as fits; `info` gets the vertex and index counts.
+@export("ck_model") pub fn model_out(kind: u32, lod: u32, mut verts: [Vert], mut idx: [u32], mut info: [u32]) {
+    let m = build_model(kind, lod)
+    info[0] = m.verts.len().to_u32()
+    info[1] = m.idx.len().to_u32()
+    if m.verts.len() > verts.len || m.idx.len() > idx.len { return }
+    for i in 0..m.verts.len() { verts[i] = m.verts[i] }
+    for i in 0..m.idx.len() { idx[i] = m.idx[i] }
+}
+pub fn build_model(kind: u32, lod: u32) -> Model {
+    if kind >= 80 { return people_model(kind, lod) }
+    if is_carved(kind) { return carved_model(kind, lod) }
+    if kind >= 50 { return items_model(kind, lod) }
+    if kind >= 30 { return ruins_model(kind, lod) }
+    if kind >= 10 { return plants_model(kind, lod) }
+    if kind >= 1 { return trees_model(kind, lod) }
+    Model {}
+}
+pub fn main() {}
+@export("ck_terrain") pub fn terrain_out(seed: u32, mut heights: [f32], mut splat: [u32], mut shape: [u32]) { terrain_build(seed, mut heights, mut splat, mut shape) }
+@export("ck_place") pub fn place_out(seed: u32, heights: [f32], splat: [u32], mut out: [Inst], mut cells: [u32]) -> u32 { place_all(seed, heights, splat, mut out, mut cells) }
+/// The table of kinds, 12 numbers each. The page fills in radius, lowest and highest point (8, 9, 10) from the models.
+@export("ck_rules") pub fn rules_all(mut ks: [f32]) { rules_out(mut ks) }
+/// One sound, 32000 numbers per second. Returns how many; call with room for none to ask.
+@export("ck_sound") pub fn sound_out(id: u32, mut out: [f32]) -> u32 {
+    let s = sound_build(id)
+    if s.len() <= out.len { for i in 0..s.len() { out[i] = s[i] } }
+    s.len().to_u32()
+}
+@export("ck_state_size") pub fn state_size() -> u32 { std.mem.size_of<Game>().to_u32() }
+
+/// Starts afresh at the beach. `g` must be all zeros or an earlier game.
+@export("ck_init") pub fn game_init(mut gs: [Game], hs: [f32], st: [Inst], cs: [u32], ks: [f32]) { game_start(mut gs[0], hs, st, cs, ks) }
+priv fn game_start(mut g: Game, hs: [f32], st: [Inst], cs: [u32], ks: [f32]) {
+    g.rng = rng(2025)
+    g.phase = 0
+    g.phase_t = 0.0
+    g.clock = 0.0
+    let p = vec(0.0, height_at(hs, 0.0, 141.0), 141.0)
+    g.hero = hero_new(p)
+    g.cam_yaw = std.f32.PI
+    g.cam_pitch = 0.26
+    g.cam_dist = 6.0
+    g.cam_look = p
+    g.shake = 0.0
+    g.cam_rest = 0.0
+    for i in 0..NUTS { g.nuts[i].live = 0 }
+    for i in 0..PICKS { g.picks[i].kind = 0 }
+    for i in 0..PARTS { g.parts[i].life = 0.0 }
+    for i in 0..DARTS { g.darts[i].live = 0 }
+    for i in 0..TILES { g.tiles[i] = Tile { t: 0.0, fall: 0.0, gone: 0 } }
+    for i in 0..6u64 { g.plate_t[i] = 0.0 }
+    for i in 0..3u64 { g.idols[i] = 0 }
+    g.ball_state = 0
+    g.found = 0; g.shown = 0; g.fed = 0; g.fall_open = 0.0; g.gate = 0.0; g.bridge = 0.0; g.told = 0; g.king_t = 90.0
+    g.prize = 0; g.prompt = 0; g.aim_on = 0; g.nev = 0; g.ndraw = 0
+    apes_init(mut g, hs, st, cs, ks)
+    vines_init(mut g)
+    picks_init(mut g, hs, st, cs)
+}
+/// Leaves the title screen.
+@export("ck_begin") pub fn game_begin(mut gs: [Game]) {
+    if gs[0].phase != 0 { return }
+    gs[0].phase = 1
+    gs[0].cam_look = gs[0].hero.p.add(vec(0.0, 1.5, 0.0))
+}
+/// Sixteen numbers are enough to go on another day.
+@export("ck_save") pub fn game_save(gs: [Game], mut out: [f32]) {
+    let g = gs[0]
+    let h = g.hero
+    let all = [1.0f32, h.safe.x, h.safe.y, h.safe.z, h.hearts.to_f32(), h.nuts.to_f32(), h.bananas.to_f32(), g.found.to_f32(), g.shown.to_f32(), (g.idols[0] + g.idols[1] * 4 + g.idols[2] * 16).to_f32(), g.fed.to_f32(), g.told.to_f32(), g.clock, if g.phase == 3 { 1.0 } else { 0.0 }, 0.0, 0.0]
+    for i in 0..16u64 { out[i] = all[i] }
+}
+@export("ck_load") pub fn game_load(mut gs: [Game], from: [f32]) { load_into(mut gs[0], from) }
+priv fn load_into(mut g: Game, s: [f32]) {
+    if s[0] != 1.0 { return }
+    let p = vec(s[1], s[2], s[3])
+    g.hero = hero_new(p)
+    g.hero.hearts = std.f32.clamp(s[4], 1.0, 3.0).to_i32()
+    g.hero.nuts = std.f32.clamp(s[5], 0.0, 9.0).to_i32()
+    g.hero.bananas = std.f32.clamp(s[6], 0.0, 9.0).to_i32()
+    g.found = std.f32.clamp(s[7], 0.0, 4095.0).to_u32()
+    g.shown = std.f32.clamp(s[8], 0.0, 4095.0).to_u32()
+    let idols = std.f32.clamp(s[9], 0.0, 63.0).to_u32()
+    let placed = 0u32
+    for i in 0..3u64 { let v = (idols >> (i * 2).to_u32()) & 3; g.idols[i] = v; if v == 2 { placed += 1 } }
+    g.fed = std.f32.clamp(s[10], 0.0, 7.0).to_u32()
+    g.told = std.f32.clamp(s[11], 0.0, 1048575.0).to_u32()
+    g.clock = std.f32.max(0.0, s[12])
+    if g.fed == 7 { g.fall_open = 1.0 }
+    if g.idols[2] != 0 { g.bridge = 1.0 }
+    if placed == 3 { g.gate = 1.0 }
+    g.cam_look = p
+}
+
+/// What the page tells: 0 dt, 1 width/height, 2-3 stick x and y (y forward), 4-5 look, 6 jump, 7 throw, 8 use (held down or not),
+/// 9 view angle, 10 shadow half size (0 = none), 11 shadow texels, 12 distance factor.
+/// What it gets back in `view`: 0-15 view matrix, 16-31 light matrix, 32 camera, 35 hero, 38 look direction, then single numbers (see `game_frame`).
+@export("ck_frame") pub fn frame_out(mut gs: [Game], inp: [f32], hs: [f32], st: [Inst], cs: [u32], ks: [f32], mut keys: [u32], mut out: [Inst2], mut batch: [u32], mut bones: [f32], mut dots: [Dot], mut evs: [Event], mut view: [f32]) {
+    game_frame(mut gs[0], inp, hs, st, cs, ks, mut keys, mut out, mut batch, mut bones, mut dots, mut evs, mut view)
+}
+priv fn game_frame(mut g: Game, inp: [f32], hs: [f32], st: [Inst], cs: [u32], ks: [f32], mut keys: [u32], mut out: [Inst2], mut batch: [u32], mut bones: [f32], mut dots: [Dot], mut evs: [Event], mut view: [f32]) {
+    g.nev = 0
+    let jump = inp[6] > 0.5
+    let throw = inp[7] > 0.5
+    let using = inp[8] > 0.5
+    // Long frames are cut into short steps so that nothing falls through a floor.
+    let left = std.f32.clamp(inp[0], 0.0, 0.1)
+    let steps = std.f32.max(1.0, std.f32.ceil(left / 0.0201))
+    for i in 0..steps.to_u32() {
+        g.dt = left / steps
+        g.time += g.dt
+        let first = i == 0
+        let on = g.phase == 1 || g.phase == 3
+        let in = Input { x: if on { inp[2] } else { 0.0 }, y: if on { inp[3] } else { 0.0 }, look_x: 0.0, look_y: 0.0, jump, jump_hit: first && on && jump && g.jump_was == 0, throw_hit: first && throw && g.throw_was == 0, use_hit: first && using && g.use_was == 0 }
+        if g.dt > 0.0 { game_step(mut g, in, hs, st, cs, ks) }
+        camera_move(mut g, if first { inp[4] } else { 0.0 }, if first { inp[5] } else { 0.0 }, hs)
+    }
+    g.jump_was = if jump { 1 } else { 0 }
+    g.throw_was = if throw { 1 } else { 0 }
+    g.use_was = if using { 1 } else { 0 }
+
+    let look = if g.phase == 0 { g.cam_look } else { g.cam_look.add(vec(-std.f32.cos(g.cam_yaw), 0.0, std.f32.sin(g.cam_yaw)).mul(0.45)) }
+    let e = eye_new(if g.phase == 0 { g.cam_p } else { g.cam_p.add(look.sub(g.cam_look)) }, look, inp[9], inp[1])
+    eye_matrix(e, 0.12, 700.0, mut view, 0)
+    let half = inp[10]
+    let light_c = if g.phase == 0 { g.cam_look } else { g.hero.p.add(vec(e.f.x, 0.0, e.f.z).mul(half * 0.55)) }
+    if half > 0.0 { light_matrix(light_c, half, inp[11], mut view, 16) }
+    draw_all(mut g, e, hs, mut bones)
+    let t = draw_sort(g, e, st, cs, hs, ks, inp[12], light_c, half, mut keys, mut out, mut batch)
+    let ndots = draw_dots(g, e, st, cs, mut dots)
+    for i in 0..g.nev.to_u64() { evs[i] = g.ev[i] }
+
+    let h = g.hero
+    let chase = g.ball_state == 1 || g.ball_state == 2
+    let mood = if g.phase == 0 { 41.0f32 } else if g.phase == 3 { 44.0 } else if chase { 42.0 } else if inside_ruin(h.p) { 43.0 } else { 41.0 }
+    let single = [
+        g.fall_open, g.time, h.hearts.to_f32(), h.nuts.to_f32(), h.bananas.to_f32(), g.found.to_f32(), (g.idols[0] + g.idols[1] * 4 + g.idols[2] * 16).to_f32(), g.prompt.to_f32()
+        mood, g.cam_yaw, g.phase.to_f32(), g.aim_on.to_f32(), h.yaw, t.insts.to_f32(), t.batches.to_f32(), t.shadows.to_f32()
+        ndots.to_f32(), g.nev.to_f32(), g.gate, g.clock, g.shown.to_f32(), g.ndraw.to_f32(), g.hero.speed, if chase { smooth(50.0, 5.0, h.p.distance(g.ball)) } else { 0.0 }
+        smooth(55.0, 6.0, dist2(e.p.x, e.p.z, FALL_X, FALL_Z)), if inside_ruin(e.p) { 1.0 } else { 0.0 }, g.fed.to_f32(), h.act.to_f32(), g.king_t, g.bridge, g.ball_state.to_f32(), g.told.to_f32()
+    ]
+    for (i, v) in [(32u64, e.p.x), (33, e.p.y), (34, e.p.z), (35, h.p.x), (36, h.p.y), (37, h.p.z), (38, e.f.x), (39, e.f.y), (40, e.f.z), (41, e.r.x), (42, e.r.y), (43, e.r.z), (44, e.u.x), (45, e.u.y), (46, e.u.z), (47, h.ground)] { view[i] = v }
+    for i in 0..32u64 { view[48 + i] = single[i] }
+}
+
+priv fn game_step(mut g: Game, in: Input, hs: [f32], st: [Inst], cs: [u32], ks: [f32]) {
+    if g.phase == 1 { g.clock += g.dt }
+    if g.phase == 2 {
+        // The circle has closed: back to the last safe place, then it opens again.
+        g.phase_t += g.dt
+        if g.phase_t > 0.75 {
+            let hearts = g.hero.hearts
+            let nuts = g.hero.nuts
+            let bananas = g.hero.bananas
+            let p = g.hero.safe
+            let yaw = g.cam_yaw
+            g.hero = hero_new(p)
+            g.hero.hearts = if hearts <= 0 { 3 } else { hearts }
+            g.hero.nuts = nuts
+            g.hero.bananas = bananas
+            g.hero.safe_t = 1.6
+            g.hero.yaw = yaw
+            for i in 0..VINES { g.vines[i].busy = 0 }
+            for i in 0..NUTS { if g.nuts[i].from_ape == 1 { g.nuts[i].live = 0 } }
+            if g.ball_state != 0 { g.ball_state = 3 }
+            g.cam_look = p.add(vec(0.0, 1.5, 0.0))
+            g.phase = 1
+            emit(mut g, EV_WIPE, 0, 0, 0.5, p)
+        }
+    }
+    vines_move(mut g)
+    if g.phase == 1 || g.phase == 3 {
+        hero_move(mut g, in, hs, st, cs, ks)
+        hero_throw(mut g, in)
+        use_it(mut g, in.use_hit)
+        picks_move(mut g)
+        signs(mut g)
+    }
+    apes_move(mut g, hs, st, cs, ks)
+    king_think(mut g)
+    nuts_move(mut g, hs, st, cs, ks)
+    if g.phase != 0 { temples_move(mut g, hs) }
+    if g.phase == 3 { party_move(mut g) }
+    parts_move(mut g, hs)
+}
+/// Signposts speak once.
+priv fn signs(mut g: Game) {
+    for (i, x, z) in [(0u32, 2.8f32, 139.0f32), (1, 3.6, 115.0), (2, 2.4, 13.6), (3, -1.5, 13.0), (4, 13.4, 3.5)] {
+        if (g.told >> (10 + i)) & 1 == 0 && dist2(g.hero.p.x, g.hero.p.z, x, z) < 3.4 && g.clock > 1.5 { g.told |= 1u32 << (10 + i); say(mut g, 1, i); return }
+    }
+}

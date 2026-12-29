@@ -1,0 +1,221 @@
+/// The carved monkeys: the giant gate, the stone mouths, the statues and the golden idols. They share one face so the whole island feels
+/// built by the same people: a dark hood of fur, two pale discs round the eyes, a wide pale muzzle.
+namespace game
+
+const HOOD: u32 = 0xa06a3a
+const HOOD_LOW: u32 = 0x7d4f2b
+const PALE: u32 = 0xecc88c
+const BAND: u32 = 0xcf9048
+const RED: u32 = 0xc9532c
+const TEAL: u32 = 0x3d9a8c
+
+pub fn is_carved(kind: u32) -> bool { (kind >= IDOL_SUN && kind <= IDOL_MOON) || kind == GOLD_MONKEY || kind == MONKEY_STATUE || kind == TARGET_HEAD || kind == GATE_HEAD || kind == DART_HEAD }
+pub fn carved_model(kind: u32, lod: u32) -> Model {
+    if kind == GATE_HEAD { return carved_gate(lod) }
+    if kind == TARGET_HEAD { return carved_mouth(lod) }
+    if kind == MONKEY_STATUE { return carved_statue(lod) }
+    if kind == DART_HEAD { return carved_snake(lod) }
+    carved_idol(kind, lod)
+}
+priv fn lp(a: bloodshot.V3, b: bloodshot.V3, ra: f32, rb: f32, color: u32, mat: u32, melt: f32) -> Lump { Lump { a, b, ra, rb, color, mat, melt } }
+priv fn gone(a: bloodshot.V3, b: bloodshot.V3, ra: f32, rb: f32, melt: f32) -> Lump { Lump { a, b, ra, rb, melt, cut: true } }
+priv fn pick(lod: u32, a: u32, b: u32, c: u32) -> u32 { if lod == 0 { a } else if lod == 1 { b } else { c } }
+/// A flat round plate that looks towards +Z.
+priv fn plate(c: bloodshot.V3, r: f32, deep: f32, sides: u64) -> bloodshot.Mesh3D { tube(vec(c.x, c.y, c.z - deep), c, r, r * 0.94, sides) }
+
+priv fn carved_gate(lod: u32) -> Model {
+    let m = Model {}
+    let ls: Vec<Lump> = []
+    ls.push(lp(vec(-1.9, 6.9, -1.2), vec(1.9, 6.9, -1.2), 4.3, 4.3, HOOD, STONE, 0.5))
+    ls.push(lp(vec(-1.4, 8.6, -0.8), vec(1.4, 8.6, -0.8), 3.3, 3.3, HOOD, STONE, 0.5))
+    for s in [-1.0f32, 1.0] {
+        ls.push(lp(vec(s * 4.2, -0.6, -0.8), vec(s * 4.4, 4.6, -0.6), 2.5, 2.7, HOOD_LOW, STONE, 0.6))
+        // The pale face: eye discs, cheeks, lips down both sides of the mouth.
+        ls.push(lp(vec(s * 1.8, 6.6, 1.75), vec(s * 1.95, 6.2, 1.7), 2.0, 2.0, PALE, STONE, 0.12))
+        ls.push(lp(vec(s * 2.9, 4.3, 2.0), vec(s * 3.0, 0.2, 1.9), 1.35, 1.2, PALE, STONE, 0.2))
+        // Heavy brows that frown towards the nose.
+        ls.push(lp(vec(s * 3.9, 8.0, 2.3), vec(s * 0.5, 7.35, 3.5), 0.5, 0.6, HOOD, STONE, 0.1))
+        // Ears like bowls.
+        ls.push(lp(vec(s * 6.1, 6.5, -0.7), vec(s * 6.5, 6.7, -0.6), 1.75, 1.75, HOOD, STONE, 0.15))
+        ls.push(lp(vec(s * 6.5, 6.6, 0.0), vec(s * 6.5, 6.6, 0.1), 1.25, 1.25, PALE, STONE, 0.05))
+        ls.push(gone(vec(s * 6.5, 6.6, 1.7), vec(s * 6.5, 6.6, 1.2), 1.05, 0.95, 0.08))
+    }
+    // The upper lip and the nose.
+    ls.push(lp(vec(-2.0, 5.35, 2.75), vec(2.0, 5.35, 2.75), 1.4, 1.4, PALE, STONE, 0.2))
+    ls.push(lp(vec(-0.5, 6.15, 3.95), vec(0.5, 6.15, 3.95), 0.55, 0.55, HOOD, STONE, 0.1))
+    for s in [-1.0f32, 1.0] {
+        ls.push(gone(vec(s * 0.46, 5.95, 4.75), vec(s * 0.44, 6.05, 4.2), 0.22, 0.2, 0.05))
+        ls.push(gone(vec(s * 1.85, 6.75, 4.8), vec(s * 1.85, 6.75, 3.1), 0.98, 0.86, 0.06))
+    }
+    // The mouth is a tunnel.
+    ls.push(gone(vec(0.0, 2.25, -9.0), vec(0.0, 2.25, 9.0), 2.15, 2.15, 0.06))
+    ls.push(gone(vec(0.0, 0.6, -9.0), vec(0.0, 0.6, 9.0), 2.15, 2.15, 0.06))
+    ls.push(gone(vec(0.0, -1.0, -9.0), vec(0.0, -1.0, 9.0), 2.15, 2.15, 0.06))
+    m.soft(ls, pick(lod, 36, 21, 11))
+    let round = pick(lod, 16, 10, 6).to_u64()
+    for s in [-1.0f32, 1.0] {
+        m.add(ball(vec(s * 1.85, 6.75, 2.95), vec(0.8, 0.8, 0.45), if lod == 0 { 2 } else { 1 }), paint(0xff9a1c, GLOW))
+        if lod < 2 { m.add(ball(vec(s * 1.78, 6.7, 3.34), vec(0.2, 0.42, 0.14), 1), paint(0x2a1208, PLAIN)) }
+        // Fangs in the corners of the mouth.
+        m.add(tube(vec(s * 1.5, 4.9, 3.6), vec(s * 1.44, 3.5, 3.75), 0.34, 0.03, if lod == 0 { 8 } else { 5 }), paint2(0xfff3d2, 0xe6cf9a, STONE))
+        // Ear plugs with rings.
+        m.add(plate(vec(s * 6.35, 4.45, 0.9), 0.95, 0.5, round), paint(BAND, STONE))
+        if lod < 2 {
+            m.add(plate(vec(s * 6.35, 4.45, 1.0), 0.68, 0.2, round), paint(TEAL, STONE))
+            m.add(plate(vec(s * 6.35, 4.45, 1.12), 0.34, 0.2, round), paint(0xffc84a, GOLD))
+        }
+        // Curls carved on the cheeks.
+        if lod == 0 {
+            let turn: Vec<(f32, f32, f32, f32)> = []
+            for i in 0..13u32 { let t = i.to_f32() / 12.0; let a = t * 8.4 + 0.6; let r = 0.15 + t * 0.78; turn.push((s * (4.75 + std.f32.cos(a) * r), 2.6 + std.f32.sin(a) * r, 2.02 - std.f32.abs(std.f32.cos(a) * r + 0.1) * 0.35 - std.f32.max(0.0, std.f32.cos(a)) * r * 0.45, 0.13)) }
+            m.add(hose(turn, 5, 30), paint(BAND, STONE))
+        }
+    }
+    // The headband with three niches, each with a ring, a dark back and a shelf.
+    m.add(block(vec(0.0, 9.15, 2.05), vec(8.0, 2.5, 1.9), 0.16), paint2(0xa86a34, BAND, STONE).shaded(0.6))
+    for s in [-1.0f32, 1.0] { m.put(block(vec(0.0, 0.0, 0.0), vec(3.4, 2.3, 1.5), 0.14), at_yaw(s * 4.95, 9.05, 0.85, s * 0.95, 1.0), paint2(0xa86a34, BAND, STONE).shaded(0.6)) }
+    for y in [7.92f32, 10.4] { m.add(block(vec(0.0, y, 2.2), vec(8.3, 0.26, 2.0), 0.06), paint(RED, STONE)) }
+    for i in 0..3u32 {
+        let x = -2.4 + i.to_f32() * 2.4
+        m.add(plate(vec(x, 9.15, 3.18), 1.06, 0.4, round), paint2(0x9b5f2e, 0xe8b468, STONE))
+        m.add(plate(vec(x, 9.15, 3.2), 0.84, 0.2, round), paint(0x3a2010, STONE))
+        m.add(block(vec(x, 8.32, 3.45), vec(1.15, 0.2, 0.75), 0.05), paint(0xe8b468, STONE))
+    }
+    // The crown: tall stone feathers, highest in the middle.
+    let n = if lod == 2 { 5u32 } else { 11 }
+    for i in 0..n {
+        let u = i.to_f32() / (n - 1).to_f32() * 2.0 - 1.0
+        let a = u * 1.12
+        let long = 2.6 - std.f32.abs(u) * 0.75
+        let (sa, ca) = std.f32.sin_cos(a)
+        let t = bloodshot.Transform3D { x: vec(ca, -sa, 0.0), y: vec(sa, ca, -0.12), z: vec(0.0, 0.12, 1.0), origin: vec(sa * 3.1, 9.5 + ca * 1.1, 1.0 - std.f32.abs(u) * 1.3) }
+        let wide = if lod == 2 { 1.2f32 } else { 0.66 }
+        let c = if i % 2 == 0 { RED } else { TEAL }
+        m.put(ball(vec(0.0, long * 0.5, 0.0), vec(wide, long * 0.72, 0.3), if lod == 0 { 2 } else { 1 }), t, paint2(blend(c, 0x402010, 0.35), c, STONE).shaded(0.5))
+        if lod == 0 { m.put(ball(vec(0.0, long * 0.78, 0.2), vec(0.27, 0.42, 0.16), 1), t, paint(0xffc84a, GOLD)) }
+    }
+    m
+}
+
+/// A stone mouth on the cliff by the pond, to be fed with coconuts.
+priv fn carved_mouth(lod: u32) -> Model {
+    let m = Model {}
+    let ls: Vec<Lump> = []
+    ls.push(lp(vec(0.0, 0.18, 0.05), vec(0.0, 0.18, 0.2), 0.98, 0.92, HOOD, STONE, 0.1))
+    ls.push(lp(vec(-0.1, -0.42, 0.62), vec(0.1, -0.42, 0.62), 0.6, 0.6, PALE, STONE, 0.05))
+    for s in [-1.0f32, 1.0] {
+        ls.push(lp(vec(s * 0.36, 0.36, 0.72), vec(s * 0.38, 0.32, 0.72), 0.42, 0.42, PALE, STONE, 0.04))
+        ls.push(lp(vec(s * 0.78, 0.76, 0.75), vec(s * 0.14, 0.66, 1.08), 0.13, 0.15, HOOD, STONE, 0.03))
+        ls.push(lp(vec(s * 1.0, 0.34, 0.2), vec(s * 1.1, 0.38, 0.2), 0.4, 0.38, HOOD, STONE, 0.05))
+        ls.push(gone(vec(s * 1.13, 0.38, 0.75), vec(s * 1.13, 0.38, 0.62), 0.25, 0.23, 0.03))
+    }
+    ls.push(lp(vec(-0.08, 0.13, 1.1), vec(0.08, 0.13, 1.1), 0.12, 0.12, HOOD_LOW, STONE, 0.03))
+    ls.push(gone(vec(0.0, -0.44, 1.9), vec(0.0, -0.44, 0.7), 0.42, 0.37, 0.03))
+    m.soft(ls, pick(lod, 26, 15, 9))
+    let d = if lod == 0 { 2u32 } else { 1 }
+    m.add(plate(vec(0.0, -0.44, 0.75), 0.4, 0.1, 12), paint(0x1c0d06, PLAIN))
+    for s in [-1.0f32, 1.0] {
+        m.add(ball(vec(s * 0.36, 0.38, 1.05), vec(0.17, 0.2, 0.12), d), paint(0x3a2010, GEM))
+        if lod < 2 { m.add(ball(vec(s * 0.32, 0.45, 1.15), vec(0.05, 0.06, 0.03), 0), paint(0xffffff, GLOW)) }
+    }
+    if lod < 2 { for i in 0..5u32 { let x = (i.to_f32() - 2.0) * 0.145; m.add(tube(vec(x, -0.1 - std.f32.abs(x) * 0.22, 1.08), vec(x, -0.26 - std.f32.abs(x) * 0.22, 1.12), 0.07, 0.03, 5), paint(0xfff3d2, STONE)) } }
+    // A red band above the brow with a ring of teal.
+    m.add(block(vec(0.0, 1.0, 0.45), vec(1.35, 0.26, 0.7), 0.05), paint2(blend(RED, 0x402010, 0.3), RED, STONE))
+    m.add(plate(vec(0.0, 1.02, 0.88), 0.2, 0.15, 10), paint(TEAL, STONE))
+    m
+}
+
+/// A sitting monkey, 2.75 high. `arms`: 0 holds something before the belly, 1 lifts it above the head, 2 covers the eyes.
+priv fn carved_monkey(lod: u32, hood: u32, pale: u32, mat: u32, arms: u32, cells: u32) -> Model {
+    let m = Model {}
+    let ls: Vec<Lump> = []
+    ls.push(lp(vec(0.0, 0.5, -0.05), vec(0.0, 1.25, 0.0), 0.6, 0.46, hood, mat, 0.08))
+    ls.push(lp(vec(0.0, 0.7, 0.22), vec(0.0, 1.0, 0.18), 0.42, 0.36, pale, mat, 0.03))
+    ls.push(lp(vec(0.0, 2.02, 0.0), vec(0.0, 2.08, 0.0), 0.66, 0.64, hood, mat, 0.03))
+    ls.push(lp(vec(-0.16, 1.78, 0.44), vec(0.16, 1.78, 0.44), 0.29, 0.29, pale, mat, 0.03))
+    ls.push(lp(vec(0.0, 1.97, 0.72), vec(0.0, 1.97, 0.74), 0.08, 0.08, hood, mat, 0.02))
+    for s in [-1.0f32, 1.0] {
+        ls.push(lp(vec(s * 0.24, 2.12, 0.38), vec(s * 0.26, 2.12, 0.38), 0.3, 0.3, pale, mat, 0.03))
+        ls.push(lp(vec(s * 0.68, 2.08, -0.05), vec(s * 0.78, 2.12, -0.05), 0.27, 0.25, hood, mat, 0.03))
+        ls.push(gone(vec(s * 0.8, 2.12, 0.35), vec(s * 0.8, 2.12, 0.22), 0.17, 0.15, 0.02))
+        // Knees up, feet forward.
+        ls.push(lp(vec(s * 0.42, 0.3, 0.0), vec(s * 0.62, 0.72, 0.42), 0.27, 0.22, hood, mat, 0.04))
+        ls.push(lp(vec(s * 0.62, 0.72, 0.42), vec(s * 0.48, 0.16, 0.62), 0.2, 0.15, hood, mat, 0.03))
+        ls.push(lp(vec(s * 0.46, 0.13, 0.6), vec(s * 0.52, 0.12, 0.86), 0.14, 0.15, pale, mat, 0.03))
+        let shoulder = vec(s * 0.5, 1.36, 0.0)
+        let elbow = if arms == 0 { vec(s * 0.78, 0.98, 0.3) } else if arms == 1 { vec(s * 0.98, 1.75, 0.1) } else { vec(s * 0.82, 1.42, 0.5) }
+        let hand = if arms == 0 { vec(s * 0.26, 0.98, 0.68) } else if arms == 1 { vec(s * 0.36, 2.72, 0.12) } else { vec(s * 0.27, 2.12, 0.72) }
+        ls.push(lp(shoulder, elbow, 0.2, 0.15, hood, mat, 0.03))
+        ls.push(lp(elbow, hand, 0.15, 0.12, hood, mat, 0.02))
+        ls.push(lp(hand, hand, 0.17, 0.17, pale, mat, 0.02))
+    }
+    m.soft(ls, cells)
+    let d = if lod == 0 { 2u32 } else { 1 }
+    if arms != 2 { for s in [-1.0f32, 1.0] { m.add(ball(vec(s * 0.24, 2.14, 0.64), vec(0.11, 0.14, 0.07), d), paint(0x2a1408, GEM)) } }
+    if lod < 2 {
+        m.add(hose([(-0.24, 1.76, 0.66, 0.025), (-0.12, 1.69, 0.74, 0.03), (0.0, 1.67, 0.755, 0.03), (0.12, 1.69, 0.74, 0.03), (0.24, 1.76, 0.66, 0.025)], 4, 8), paint(blend(hood, 0x2a1408, 0.6), mat))
+        m.add(hose([(0.0, 0.25, -0.5, 0.12), (0.3, 0.12, -0.8, 0.1), (0.75, 0.12, -0.6, 0.09), (0.95, 0.35, -0.3, 0.08), (0.85, 0.6, -0.25, 0.07)], 6, 12), paint(hood, mat))
+    }
+    m
+}
+priv fn scaled(k: f32, y: f32) -> bloodshot.Transform3D { at_yaw(0.0, y, 0.0, 0.0, k) }
+
+priv fn carved_statue(lod: u32) -> Model {
+    let m = Model {}
+    m.add(block(vec(0.0, 0.2, 0.05), vec(2.1, 0.4, 2.1), 0.07), paint2(0x8f5f35, 0xc99355, STONE).shaded(0.45))
+    m.add(block(vec(0.0, 0.47, 0.05), vec(1.8, 0.16, 1.8), 0.05), paint(RED, STONE))
+    m.join(carved_monkey(lod, HOOD, PALE, STONE, 0, pick(lod, 27, 15, 9)), scaled(0.98, 0.54))
+    m.add(ball(vec(0.0, 1.53, 0.78), vec(0.27, 0.27, 0.27), if lod == 0 { 2 } else { 1 }), paint2(0x5a3218, 0x8a5428, BARK))
+    // A little crown.
+    m.add(tube(vec(0.0, 2.95, 0.0), vec(0.0, 3.15, 0.0), 0.5, 0.56, if lod == 0 { 14 } else { 8 }), paint(BAND, STONE))
+    if lod < 2 { for i in 0..5u32 { let a = (i.to_f32() - 2.0) * 0.62; m.put(ball(vec(0.0, 0.2, 0.0), vec(0.13, 0.3, 0.07), 1), at_yaw(std.f32.sin(a) * 0.42, 3.13, std.f32.cos(a) * 0.42, a, 1.0), paint(if i % 2 == 0 { RED } else { TEAL }, STONE)) } }
+    m
+}
+
+priv fn carved_idol(kind: u32, lod: u32) -> Model {
+    let m = Model {}
+    let k = 0.29f32
+    let arms = if kind == IDOL_WATER { 1u32 } else if kind == GOLD_MONKEY { 2 } else { 0 }
+    let gold = 0xf2ae2a
+    let light = 0xffd968
+    if kind == GOLD_MONKEY { m.join(carved_monkey(lod, gold, light, GOLD, arms, pick(lod, 22, 13, 8)), scaled(0.19, 0.0)); return m }
+    let round = pick(lod, 14, 9, 6).to_u64()
+    let d = if lod == 0 { 2u32 } else { 1 }
+    m.add(tube(vec(0.0, 0.0, 0.0), vec(0.0, 0.05, 0.0), 0.27, 0.25, round), paint(0xd98a1c, GOLD))
+    m.join(carved_monkey(lod, gold, light, GOLD, arms, pick(lod, 24, 13, 8)), scaled(k, 0.05))
+    if kind == IDOL_SUN {
+        for i in 0..11u32 { let a = (i.to_f32() - 5.0) * 0.44; let (s, c) = std.f32.sin_cos(a); let far = if i % 2 == 0 { 0.44f32 } else { 0.35 }; m.add(tube(vec(s * 0.2, 0.65 + c * 0.2, -0.07), vec(s * far, 0.65 + c * far, -0.08), 0.05, 0.004, 5), paint(if i % 2 == 0 { 0xff8a1c } else { 0xffd24a }, GOLD)) }
+        m.add(plate(vec(0.0, 0.65, -0.05), 0.26, 0.04, round), paint(0xffb52e, GOLD))
+        m.add(ball(vec(0.0, 0.34, 0.2), vec(0.085, 0.085, 0.07), d), paint(0xff5a1c, GEM))
+    } else if kind == IDOL_WATER {
+        m.add(ball(vec(0.0, 0.93, 0.035), vec(0.12, 0.12, 0.12), d), paint(0x2aa8ff, GEM))
+        m.add(tube(vec(0.0, 1.0, 0.035), vec(0.0, 1.16, 0.035), 0.095, 0.004, 10), paint(0x5cc8ff, GEM))
+        for i in 0..9u32 { let a = i.to_f32() * std.f32.TAU / 9.0; m.add(ball(vec(std.f32.sin(a) * 0.27, 0.05, std.f32.cos(a) * 0.27), vec(0.085, 0.075, 0.085), 1), paint(0x2a8fe0, GEM)) }
+    } else {
+        let bow: Vec<(f32, f32, f32, f32)> = []
+        for i in 0..11u32 { let u = i.to_f32() / 5.0 - 1.0; let a = u * 2.15 + std.f32.PI; bow.push((std.f32.sin(a) * 0.45, 0.47 + std.f32.cos(a) * 0.45, -0.1, 0.012 + 0.075 * (1.0 - u * u))) }
+        m.add(hose(bow, 7, if lod == 0 { 26 } else { 12 }), paint2(0xd8d2f4, 0xffffff, GOLD))
+        m.add(ball(vec(0.0, 0.34, 0.2), vec(0.085, 0.085, 0.07), d), paint(0xa884ff, GEM))
+        if lod == 0 { for (x, y) in [(-0.3f32, 0.92f32), (0.33, 0.8), (0.24, 1.0)] { m.add(ball(vec(x, y, -0.1), vec(0.028, 0.028, 0.02), 0), paint(0xfff6c8, GLOW)) } }
+    }
+    m
+}
+
+/// A stone snake that spits darts out of the wall.
+priv fn carved_snake(lod: u32) -> Model {
+    let m = Model {}
+    let ls: Vec<Lump> = []
+    ls.push(lp(vec(0.0, 0.02, -0.05), vec(0.0, 0.08, 0.36), 0.3, 0.33, TEAL, STONE, 0.05))
+    ls.push(lp(vec(-0.05, 0.12, 0.4), vec(0.0, 0.1, 0.82), 0.28, 0.19, TEAL, STONE, 0.05))
+    ls.push(lp(vec(0.0, -0.17, 0.2), vec(0.0, -0.26, 0.72), 0.2, 0.13, PALE, STONE, 0.04))
+    for s in [-1.0f32, 1.0] { ls.push(lp(vec(s * 0.2, 0.33, 0.28), vec(s * 0.16, 0.3, 0.62), 0.1, 0.08, HOOD, STONE, 0.02)) }
+    ls.push(gone(vec(0.0, -0.08, 0.45), vec(0.0, -0.1, 1.3), 0.08, 0.17, 0.02))
+    m.soft(ls, pick(lod, 20, 12, 8))
+    for s in [-1.0f32, 1.0] {
+        m.add(ball(vec(s * 0.25, 0.22, 0.52), vec(0.06, 0.07, 0.08), 1), paint(0xffb21c, GLOW))
+        if lod < 2 { m.add(tube(vec(s * 0.11, 0.02, 0.86), vec(s * 0.1, -0.15, 0.88), 0.035, 0.004, 5), paint(0xfff3d2, STONE)) }
+    }
+    m.add(ball(vec(0.0, -0.08, 0.5), vec(0.12, 0.1, 0.1), 1), paint(0x1c0d06, PLAIN))
+    m.add(tube(vec(0.0, 0.0, -0.06), vec(0.0, 0.0, 0.08), 0.44, 0.42, if lod == 0 { 14 } else { 8 }), paint(BAND, STONE))
+    m
+}

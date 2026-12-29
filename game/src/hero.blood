@@ -1,0 +1,375 @@
+/// The explorer: running, jumping, swinging on lianas, swimming, throwing, digging.
+namespace game
+
+@derive(Copy)
+pub struct Input { pub x: f32, pub y: f32, pub look_x: f32, pub look_y: f32, pub jump: bool, pub jump_hit: bool, pub throw_hit: bool, pub use_hit: bool }
+
+pub const RUN: f32 = 6.7
+pub const GRAVITY: f32 = 23.0
+
+pub fn hero_new(p: bloodshot.V3) -> Hero {
+    let still = motion.rest(0.0)
+    Hero {
+        p, v: vec(0.0, 0.0, 0.0), yaw: std.f32.PI, ground: p.y, on_ground: 1, coyote: 0.0, jump_wish: 0.0, act: WALKING, act_t: 0.0, stride: 0.0, speed: 0.0
+        hearts: 3, safe_t: 0.0, nuts: 0, bananas: 0, throw_t: 9.0, cool: 0.0, safe: p, vine: 0, vine_free: 0.0, steady: 0.0, squash: still, lean: still, hat: still, hurt_t: 9.0, idle: 0.0
+    }
+}
+/// The shortest turn from `a` to `b`.
+pub fn turn_to(a: f32, b: f32) -> f32 {
+    let d = b - a
+    while d > std.f32.PI { d -= std.f32.TAU }
+    while d < -std.f32.PI { d += std.f32.TAU }
+    d
+}
+/// Where the hands hold a liana, `down` metres from its top.
+pub fn vine_point(v: Vine, down: f32) -> bloodshot.V3 {
+    vec(v.top.x + std.f32.sin(v.a) * down, v.top.y - std.f32.cos(v.a) * down, v.top.z)
+}
+
+pub fn hero_hurt(mut g: Game, push: bloodshot.V3) {
+    if g.hero.safe_t > 0.0 || g.phase != 1 { return }
+    g.hero.hearts -= 1
+    g.hero.safe_t = 1.8
+    g.hero.hurt_t = 0.0
+    g.hero.v = vec(push.x, 4.5, push.z)
+    g.hero.on_ground = 0
+    if g.hero.act == SWINGING { g.vines[g.hero.vine.to_u64()].busy = 0 }
+    g.hero.act = WALKING
+    g.shake = std.f32.max(g.shake, 0.45)
+    let p = g.hero.p
+    sound(mut g, 13, p, 1.0)
+    emit(mut g, EV_HURT, 0, 0, 0.0, p)
+    burst(mut g, 3, 7, p.add(vec(0.0, 1.4, 0.0)), 2.4, 2.6, 0.6, 0.3, 0xffe066)
+    if g.hero.hearts <= 0 { hero_lost(mut g) }
+}
+/// Falls, or out of hearts: the circle closes and opens again at the last safe place.
+pub fn hero_lost(mut g: Game) {
+    if g.phase != 1 { return }
+    g.phase = 2
+    g.phase_t = 0.0
+    let p = g.hero.p
+    emit(mut g, EV_WIPE, 1, 0, 0.55, p)
+}
+
+/// The floor under a point: ground, tops of things, and the parts of the temples that move.
+pub fn floor_under(g: Game, hs: [f32], p: bloodshot.V3, tops: f32) -> f32 {
+    let y = std.f32.max(height_at(hs, p.x, p.z), tops)
+    if over_tiles(g, p) && p.y > SUN_H - 0.6 { y = std.f32.max(y, SUN_H) }
+    if g.bridge > 0.95 && std.f32.abs(p.z - RAVINE_Z - 4.6) < 1.0 && p.x > RAVINE_X0 - 2.0 && p.x < RAVINE_X1 + 2.0 && p.y > bridge_y(p.x) - 1.0 { y = std.f32.max(y, bridge_y(p.x)) }
+    y
+}
+pub fn bridge_y(x: f32) -> f32 {
+    let t = clamp01((x - RAVINE_X0) / (RAVINE_X1 - RAVINE_X0))
+    RAVINE_H + 0.05 - std.f32.sin(t * std.f32.PI) * 1.1
+}
+
+pub fn hero_move(mut g: Game, in: Input, hs: [f32], st: [Inst], cs: [u32], ks: [f32]) {
+    let dt = g.dt
+    let h = g.hero
+    h.act_t += dt
+    h.throw_t += dt
+    h.hurt_t += dt
+    h.cool -= dt
+    h.safe_t = std.f32.max(0.0, h.safe_t - dt)
+    h.vine_free -= dt
+    h.jump_wish = if in.jump_hit { 0.14 } else { h.jump_wish - dt }
+    let (sn, cn) = std.f32.sin_cos(g.cam_yaw)
+    let wx = -cn * in.x + sn * in.y
+    let wz = sn * in.x + cn * in.y
+    let wish = std.f32.min(1.0, std.f32.sqrt(wx * wx + wz * wz))
+    h.idle = if wish > 0.05 || h.act != WALKING || h.idle > 14.0 { 0.0 } else { h.idle + dt }
+    g.hero = h
+    if h.act == SWINGING { hero_swing(mut g, wx, wz); return }
+
+    let busy = h.act == DIGGING || h.act == CHEERING
+    let sea = water_at(h.p.x, h.p.z)
+    let deep = sea - height_at(hs, h.p.x, h.p.z)
+    let swims = h.p.y < sea - 0.85 && deep > 1.05
+    if swims && h.act != SWIMMING { h.act = SWIMMING; h.act_t = 0.0; splash(mut g, vec(h.p.x, sea, h.p.z), 1.0) }
+    if !swims && h.act == SWIMMING { h.act = WALKING; h.act_t = 0.0 }
+    let wades = !swims && h.p.y < sea - 0.12
+    let top_speed = if busy { 0.0f32 } else if swims { 3.4 } else if wades { 4.4 } else { RUN }
+    let grip = if h.on_ground != 0 { 11.0f32 } else if swims { 4.0 } else { 3.2 }
+    let k = std.f32.min(1.0, grip * dt)
+    h.v.x += (wx * top_speed - h.v.x) * k
+    h.v.z += (wz * top_speed - h.v.z) * k
+    if wish > 0.1 && !busy { h.yaw += turn_to(h.yaw, std.f32.atan2(wx, wz)) * std.f32.min(1.0, dt * if h.on_ground != 0 { 13.0f32 } else { 6.0 }) }
+    if h.throw_t < 0.3 && g.aim_on != 0 { h.yaw += turn_to(h.yaw, std.f32.atan2(g.aim.x - h.p.x, g.aim.z - h.p.z)) * std.f32.min(1.0, dt * 18.0) }
+    // Jump: a little late or a little early still counts.
+    h.coyote = if h.on_ground != 0 { 0.12 } else { h.coyote - dt }
+    if h.jump_wish > 0.0 && (h.coyote > 0.0 || swims) && !busy {
+        h.jump_wish = 0.0; h.coyote = 0.0; h.on_ground = 0
+        h.v.y = if swims { 7.4 } else { 8.9 }
+        h.squash.x = 0.0; h.squash.to = 0.0; h.squash.v = 3.4
+        h.hat.v -= 3.0
+        sound(mut g, if swims { 21 } else { 2 }, h.p, 0.7)
+        burst(mut g, 0, 4, h.p, 1.2, 0.5, 0.5, 0.35, 0xd9c49a)
+    }
+    if h.on_ground == 0 && !swims { h.v.y -= GRAVITY * dt * if h.v.y > 0.0 && !in.jump { 1.9f32 } else if h.v.y < 0.0 { 1.25 } else { 1.0 } }
+    if swims { h.v.y += ((sea - 1.02 + std.f32.sin(g.time * 2.4) * 0.05 - h.p.y) * 26.0 - h.v.y * 5.0) * dt }
+    if h.v.y < -26.0 { h.v.y = -26.0 }
+    let was = h.p
+    let climb = if h.on_ground != 0 { 0.62f32 } else if swims { 0.9 } else { 0.35 }
+    let (q, _) = slide(hs, h.p, h.v.x * dt, h.v.z * dt, climb)
+    h.p.x = q.x; h.p.z = q.z
+    h.p.y += h.v.y * dt
+    // Walls that move or let nobody out: the stone teeth, the head, the edge of the world.
+    if std.f32.abs(h.p.z - GATE_Z) < 3.9 && std.f32.abs(h.p.x) < 7.6 {
+        // Only the mouth is open.
+        if std.f32.abs(was.x) < 1.75 { h.p.x = std.f32.clamp(h.p.x, -1.7, 1.7) } else if std.f32.abs(was.z - GATE_Z) >= 3.85 { h.p.z = was.z } else { h.p.x = was.x }
+        if g.gate < 0.7 && was.z > GATE_Z { h.p.z = std.f32.max(h.p.z, GATE_Z + 3.4) }
+    }
+    let far = std.f32.sqrt(h.p.x * h.p.x + h.p.z * h.p.z)
+    if h.act == SWIMMING && deep > 6.0 && far > 150.0 { let b = 2.6 * dt / far; h.p.x -= h.p.x * b; h.p.z -= h.p.z * b }
+    if far > 184.0 { h.p.x *= 184.0 / far; h.p.z *= 184.0 / far }
+    let c = touch(st, cs, ks, h.p, 0.32, 1.5, 0.5)
+    h.p.x = c.p.x; h.p.z = c.p.z
+    h.ground = floor_under(g, hs, h.p, c.floor)
+    // Landing and following the ground.
+    let stick = if h.on_ground != 0 { 0.45f32 } else { 0.0 }
+    if h.v.y <= 0.1 && h.p.y <= h.ground + stick {
+        if h.on_ground == 0 && h.v.y < -4.0 {
+            let hard = clamp01(-h.v.y / 20.0)
+            h.squash.x = -0.1 - 0.22 * hard; h.squash.v = 0.0; h.squash.to = 0.0
+            h.hat.v += 5.0 * hard
+            sound(mut g, 3, h.p, 0.4 + hard * 0.6)
+            burst(mut g, 0, 5 + (hard * 7.0).to_u32(), h.p, 2.2, 0.7, 0.6, 0.45, 0xd9c49a)
+        }
+        h.p.y = if h.on_ground != 0 { mix(h.p.y, h.ground, std.f32.min(1.0, dt * 22.0)) } else { h.ground }
+        if h.p.y < h.ground - 0.3 { h.p.y = h.ground - 0.3 }
+        h.on_ground = 1
+        h.v.y = 0.0
+    } else if h.p.y > h.ground + stick { h.on_ground = 0 }
+    // The hill is too steep to stand on.
+    let s = slope_at(hs, h.p.x, h.p.z)
+    if h.on_ground != 0 && s.y < 0.55 && h.ground - height_at(hs, h.p.x, h.p.z) < 0.1 {
+        let (r, _) = slide(hs, h.p, s.x * 6.0 * dt, s.z * 6.0 * dt, 0.3)
+        h.p.x = r.x; h.p.z = r.z
+    }
+    // Steps.
+    let moved = dist2(h.p.x, h.p.z, was.x, was.z)
+    h.speed = mix(h.speed, moved / std.f32.max(dt, 0.001), std.f32.min(1.0, dt * 12.0))
+    let before = h.stride
+    h.stride += moved * 1.02
+    if h.on_ground != 0 && !swims && (before * 0.31831).to_u32() != (h.stride * 0.31831).to_u32() {
+        let rocky = h.ground > height_at(hs, h.p.x, h.p.z) + 0.2 || inside_ruin(h.p)
+        sound(mut g, if wades { 21 } else if rocky { 1 } else { 0 }, h.p, 0.32)
+        if wades { burst(mut g, 2, 5, vec(h.p.x, sea, h.p.z), 1.6, 2.0, 0.5, 0.12, 0xe8fbff) } else if h.speed > 4.0 { burst(mut g, 0, 2, h.p, 0.5, 0.5, 0.5, 0.3, 0xd9c49a) }
+    }
+    if swims && (g.time * 2.0).to_u32() != (std.f32.max(0.0, g.time - dt) * 2.0).to_u32() { part(mut g, 6, vec(h.p.x, sea + 0.04, h.p.z), vec(0.0, 0.0, 0.0), 1.2, 1.5, 0xe8fbff) }
+    let _ = motion.advance(mut h.squash, motion.Spring { duration: 0.32, bounce: 0.45 }, dt, 0.001)
+    h.hat.to = std.f32.clamp(h.v.y * -0.03, -0.3, 0.35)
+    let _ = motion.advance(mut h.hat, motion.Spring { duration: 0.35, bounce: 0.5 }, dt, 0.001)
+    h.lean.to = if wish > 0.1 { std.f32.clamp(turn_to(h.yaw, std.f32.atan2(wx, wz)) * 0.35, -0.3, 0.3) } else { 0.0 }
+    let _ = motion.advance(mut h.lean, motion.Spring { duration: 0.35, bounce: 0.1 }, dt, 0.001)
+    if (h.act == DIGGING && h.act_t > 1.25) || (h.act == CHEERING && h.act_t > 1.7) { h.act = WALKING; h.act_t = 0.0 }
+    // A safe place to come back to: firm ground, away from the traps.
+    h.steady = if h.on_ground != 0 && !swims && !wades && !near_trap(h.p) && s.y > 0.8 { h.steady + dt } else { 0.0 }
+    if h.steady > 0.5 { h.safe = h.p; h.steady = 0.0 }
+    // A liana within reach is caught in the air.
+    if h.on_ground == 0 && h.act == WALKING && h.vine_free <= 0.0 {
+        for i in 0..VINES {
+            let v = g.vines[i]
+            let hand = vine_point(v, v.len - 0.9)
+            let dx = h.p.x - hand.x
+            let dz = h.p.z - hand.z
+            if dx * dx + dz * dz < 4.0 && h.p.y + 1.7 > hand.y - 2.0 && h.p.y + 1.7 < hand.y + 1.9 {
+                h.act = SWINGING; h.act_t = 0.0; h.vine = i.to_u32()
+                v.busy = 1
+                let push = std.f32.max(1.35, std.f32.abs(h.v.x) / v.len * 1.3)
+                v.w = if h.v.x < 0.0 { -push } else { push }
+                g.vines[i] = v
+                h.v = vec(0.0, 0.0, 0.0)
+                sound(mut g, 22, hand, 0.9)
+                burst(mut g, 1, 6, hand, 1.2, 0.6, 1.4, 0.22, 0x7fd04a)
+                break
+            }
+        }
+    }
+    // A hit during this step has already changed the hero's hearts, never here: write everything back.
+    g.hero = h
+    // Fallen into the pit or the ravine.
+    if (h.p.y < SUN_H - 3.2 && std.f32.abs(h.p.x - SUN_X) < 5.0 && h.p.z < PIT_Z0 + 1.0 && h.p.z > PIT_Z1 - 1.0) || (ravine(h.p.x, h.p.z).0 < 14.0 && std.f32.abs(h.p.z - RAVINE_Z) < 40.0 && h.p.y < 0.6) {
+        if g.phase == 1 { g.hero.hearts -= 1; sound(mut g, 13, h.p, 0.8); emit(mut g, EV_HURT, 0, 0, 0.0, h.p); hero_lost(mut g) }
+    }
+}
+priv fn hero_swing(mut g: Game, wx: f32, wz: f32) {
+    let dt = g.dt
+    let h = g.hero
+    let v = g.vines[h.vine.to_u64()]
+    let r = v.len - 0.9
+    // A pendulum with a little help from the player, and always swing enough to reach the other side.
+    v.w += (-15.3 / r * std.f32.sin(v.a) + wx * 0.75) * dt
+    v.w = std.f32.clamp(v.w * (1.0 - 0.05 * dt), -1.75, 1.75)
+    v.a += v.w * dt
+    if v.a > 1.05 { v.a = 1.05; v.w = std.f32.min(v.w, 0.0) }
+    if v.a < -1.05 { v.a = -1.05; v.w = std.f32.max(v.w, 0.0) }
+    let hand = vine_point(v, r)
+    h.p = h.p.lerp(hand.sub(vec(0.0, 1.72, 0.0)), std.f32.min(1.0, h.act_t * 7.0 + 0.12))
+    let ahead = if std.f32.abs(v.w) > 0.12 { if v.w > 0.0 { QUARTER } else { -QUARTER } } else { h.yaw }
+    h.yaw += turn_to(h.yaw, ahead) * std.f32.min(1.0, dt * 7.0)
+    if std.f32.abs(v.a) < 0.05 && h.act_t > 0.5 { sound(mut g, 22, hand, 0.35) }
+    if h.jump_wish > 0.0 && h.act_t > 0.25 {
+        h.jump_wish = 0.0
+        h.act = WALKING; h.act_t = 0.0; h.on_ground = 0; h.vine_free = 0.7
+        let out = v.w * r
+        h.v = vec(out * std.f32.cos(v.a) * 1.12 + wx * 1.6, std.f32.max(3.6, out * std.f32.sin(v.a) * 0.7 + 5.2), wz * 2.0)
+        v.busy = 0
+        sound(mut g, 2, h.p, 0.8)
+    }
+    g.vines[h.vine.to_u64()] = v
+    g.hero = h
+}
+pub fn inside_ruin(p: bloodshot.V3) -> bool {
+    (std.f32.abs(p.x - SUN_X) < 9.0 && p.z < SUN_DOOR_Z + 3.0 && p.z > -118.0) || (std.f32.abs(p.x) < 9.0 && p.z < GATE_Z + 4.0 && p.z > -62.0) || (std.f32.abs(p.x - FALL_X) < 6.5 && p.z < FALL_Z && p.z > -80.0)
+}
+priv fn near_trap(p: bloodshot.V3) -> bool {
+    (std.f32.abs(p.x - SUN_X) < 5.0 && p.z < -64.0 && p.z > -98.0) || (p.x > RAVINE_X0 + 0.5 && p.x < RAVINE_X1 - 0.5 && std.f32.abs(p.z - RAVINE_Z) < 40.0)
+}
+
+/// Throwing: the nearest thing worth hitting near the middle of the view is aimed at.
+pub fn hero_throw(mut g: Game, in: Input) {
+    let from = g.hero.p.add(vec(0.0, 1.5, 0.0))
+    let look = vec(std.f32.sin(g.cam_yaw), 0.0, std.f32.cos(g.cam_yaw))
+    let best: f32 = 0.0
+    g.aim_on = 0
+    for i in 0..APES + 3 {
+        let q = vec(0.0, 0.0, 0.0)
+        if i < APES {
+            if g.apes[i].mood >= DIZZY { continue }
+            q = g.apes[i].p.add(vec(0.0, 0.6, 0.0)).add(g.apes[i].v.mul(0.4))
+        } else {
+            let t = (i - APES).to_u32()
+            if (g.fed >> t) & 1 == 1 { continue }
+            let (x, z, _) = target_place(t)
+            q = vec(x, target_height(t), z)
+        }
+        let d = q.sub(from)
+        let flat = std.f32.sqrt(d.x * d.x + d.z * d.z)
+        if flat > 24.0 || flat < 0.5 { continue }
+        let ahead = (d.x * look.x + d.z * look.z) / flat
+        if ahead < 0.8 { continue }
+        let score = ahead * 2.0 - flat * 0.03
+        if score > best { best = score; g.aim = q; g.aim_on = 1 }
+    }
+    if !in.throw_hit || g.hero.cool > 0.0 || g.phase != 1 || (g.hero.act != WALKING && g.hero.act != SWIMMING) { return }
+    if g.hero.nuts <= 0 { say(mut g, 2, 11); g.hero.cool = 1.0; return }
+    g.hero.nuts -= 1
+    g.hero.cool = 0.38
+    g.hero.throw_t = 0.0
+    let hand = from.add(look.mul(0.5)).add(vec(0.0, 0.25, 0.0))
+    let aim = g.aim
+    if g.aim_on == 1 { throw_at(mut g, hand, aim, 19.0, 0) } else {
+        let v = vec(look.x * 15.0 + g.hero.v.x * 0.5, 5.0 - g.cam_pitch * 9.0, look.z * 15.0 + g.hero.v.z * 0.5)
+        throw_with(mut g, hand, v, 0)
+        g.hero.yaw = g.cam_yaw
+    }
+}
+
+pub fn hero_pose(g: Game) -> Pose {
+    let h = g.hero
+    let t = g.time
+    let p = Pose.new(at_yaw(h.p.x, h.p.y, h.p.z, h.yaw, 1.0))
+    p.squash = std.f32.clamp(h.squash.x, -0.4, 0.4)
+    let run = smooth(0.3, 5.5, h.speed)
+    let (sn, cn) = std.f32.sin_cos(h.stride)
+    let breathe = std.f32.sin(t * 2.1) * 0.03
+    // Standing.
+    p.turn[1] = Turn { x: 0.04 + breathe }
+    p.turn[2] = Turn { x: -0.04 - breathe, y: std.f32.sin(t * 0.5) * 0.25 * (1.0 - run) }
+    p.turn[3] = Turn { z: -0.38 + breathe, x: std.f32.sin(t * 1.3) * 0.05 }
+    p.turn[5] = Turn { z: 0.38 - breathe, x: std.f32.sin(t * 1.3 + 1.0) * 0.05 }
+    p.turn[4] = Turn { x: -0.25 }
+    p.turn[6] = Turn { x: -0.25 }
+    if h.act == SWINGING {
+        let v = g.vines[h.vine.to_u64()]
+        let kick = if h.yaw > 0.0 { v.w } else { -v.w }
+        p.turn[0] = Turn { x: -kick * 0.35 }
+        p.turn[3] = Turn { z: 2.35, x: -0.15 }
+        p.turn[5] = Turn { z: -2.35, x: -0.15 }
+        p.turn[4] = Turn { x: 0.1 }
+        p.turn[6] = Turn { x: 0.1 }
+        p.turn[7] = Turn { x: -0.7 - kick * 0.3 }
+        p.turn[8] = Turn { x: 1.1 }
+        p.turn[10] = Turn { x: -0.25 - kick * 0.4 }
+        p.turn[11] = Turn { x: 0.8 }
+        p.turn[2] = Turn { x: -0.35 }
+    } else if h.act == SWIMMING {
+        let (s2, c2) = std.f32.sin_cos(t * 4.6)
+        let flat = smooth(0.4, 2.5, h.speed)
+        p.turn[0] = Turn { x: flat * 0.9 }
+        p.turn[2] = Turn { x: -flat * 0.75 }
+        p.turn[3] = Turn { x: s2 * 1.3 - 1.4 * flat, z: 0.5 }
+        p.turn[5] = Turn { x: -s2 * 1.3 - 1.4 * flat, z: -0.5 }
+        p.turn[7] = Turn { x: c2 * 0.55 }
+        p.turn[10] = Turn { x: -c2 * 0.55 }
+        p.turn[8] = Turn { x: 0.35 }
+        p.turn[11] = Turn { x: 0.35 }
+    } else if h.act == DIGGING {
+        let s2 = std.f32.sin(h.act_t * 15.0)
+        p.turn[0] = Turn { x: 0.75 }
+        p.turn[1] = Turn { x: 0.3 + s2 * 0.15 }
+        p.turn[3] = Turn { x: -0.9 + s2 * 0.8, z: -0.4 }
+        p.turn[5] = Turn { x: -0.9 - s2 * 0.8, z: 0.4 }
+        p.turn[7] = Turn { x: -1.15 }
+        p.turn[8] = Turn { x: 0.8 }
+        p.turn[10] = Turn { x: -0.6 }
+        p.turn[11] = Turn { x: 0.5 }
+    } else if h.act == CHEERING {
+        let s2 = std.f32.abs(std.f32.sin(h.act_t * 7.0))
+        p.root.origin.y += s2 * 0.32
+        p.turn[3] = Turn { z: 2.2 + s2 * 0.3 }
+        p.turn[5] = Turn { z: -2.2 - s2 * 0.3 }
+        p.turn[2] = Turn { x: -0.3 }
+        p.turn[7] = Turn { x: -s2 * 0.7, z: 0.15 }
+        p.turn[8] = Turn { x: s2 * 1.2 }
+        p.turn[10] = Turn { x: -s2 * 0.4, z: -0.15 }
+        p.turn[11] = Turn { x: s2 * 0.9 }
+    } else if h.on_ground == 0 {
+        let up = std.f32.clamp(h.v.y / 9.0, -1.0, 1.0)
+        let flap = std.f32.sin(t * 17.0) * 0.12 * (1.0 - up)
+        p.turn[0] = Turn { x: 0.12 }
+        p.turn[3] = Turn { z: 0.55 - up * 0.4 + flap, x: -0.7 * up }
+        p.turn[5] = Turn { z: -0.55 + up * 0.4 - flap, x: 0.4 * up }
+        p.turn[7] = Turn { x: -0.95 * up - 0.35 }
+        p.turn[8] = Turn { x: 0.9 + up * 0.4 }
+        p.turn[10] = Turn { x: 0.45 * up }
+        p.turn[11] = Turn { x: 0.7 }
+    } else {
+        // Running: big cartoon steps, the body bounces twice per stride.
+        p.root.origin.y += std.f32.abs(cn) * 0.075 * run - 0.02 * run
+        p.turn[0] = Turn { x: 0.17 * run, y: sn * 0.16 * run, z: -h.lean.x }
+        p.turn[1] = Turn { x: 0.05 + 0.08 * run + breathe, y: -sn * 0.34 * run }
+        p.turn[2] = Turn { x: -0.17 * run, y: sn * 0.14 * run + std.f32.sin(t * 0.5) * 0.25 * (1.0 - run), z: h.lean.x * 0.5 }
+        p.turn[3] = Turn { z: mix(-0.38, -0.3, run), x: sn * 1.05 * run }
+        p.turn[5] = Turn { z: mix(0.38, 0.3, run), x: -sn * 1.05 * run }
+        p.turn[4] = Turn { x: mix(-0.25, -1.35, run) }
+        p.turn[6] = Turn { x: mix(-0.25, -1.35, run) }
+        p.turn[7] = Turn { x: -(sn * 1.0 + 0.12) * run }
+        p.turn[10] = Turn { x: (sn * 1.0 - 0.12) * run }
+        p.turn[8] = Turn { x: run * (0.3 + 1.0 * clamp01(cn)) }
+        p.turn[11] = Turn { x: run * (0.3 + 1.0 * clamp01(-cn)) }
+        p.turn[9] = Turn { x: -0.3 * run * sn }
+        p.turn[12] = Turn { x: 0.3 * run * sn }
+        if h.idle > 6.0 {
+            // Nobody touches the keys: a wave.
+            let w = smooth(6.0, 6.6, h.idle) * smooth(9.4, 8.8, h.idle)
+            p.turn[5] = Turn { z: mix(0.38, -2.3, w) }
+            p.turn[6] = Turn { z: std.f32.sin(t * 9.0) * 0.45 * w, x: -0.25 }
+        }
+    }
+    if h.throw_t < 0.42 {
+        let w = h.throw_t / 0.42
+        let swing = if w < 0.25 { mix(0.0, 1.0, w * 4.0) } else { mix(1.0, -1.0, motion.ease_at(motion.Ease.snap(), (w - 0.25) / 0.75)) }
+        p.turn[5] = Turn { x: -1.1 - swing * 1.1, z: 0.2 }
+        p.turn[6] = Turn { x: -0.6 - swing * 0.6 }
+        p.turn[1] = Turn { x: 0.1 - swing * 0.2, y: -swing * 0.5 }
+    }
+    if h.hurt_t < 0.5 {
+        let w = 1.0 - h.hurt_t * 2.0
+        p.turn[1] = Turn { x: -0.5 * w }
+        p.turn[2] = Turn { x: -0.4 * w, z: std.f32.sin(t * 40.0) * 0.2 * w }
+    }
+    p.turn[13] = Turn { x: h.hat.x * 0.5 }
+    p
+}

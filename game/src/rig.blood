@@ -1,0 +1,81 @@
+/// Bones: where they sit in the resting pose, and how a pose becomes the matrices the GPU bends the skin with.
+///
+/// Hero: 0 hips, 1 chest, 2 head, 3-4 left arm, 5-6 right arm, 7-9 left leg and foot, 10-12 right leg and foot, 13 hat.
+/// Monkey and King: 0-6 the same, 7-8 left leg, 9-10 right leg, 11-14 tail, 15 left ear, 16 right ear.
+namespace game
+
+pub const BONES: u64 = 17
+
+@derive(Copy)
+pub struct Rig { pub parent: [u64; 17], pub bind: [bloodshot.V3; 17] }
+
+pub fn hero_rig() -> Rig {
+    let o = vec(0.0, 0.0, 0.0)
+    Rig {
+        parent: [0, 0, 1, 1, 3, 1, 5, 0, 7, 8, 0, 10, 11, 2, 0, 0, 0]
+        bind: [
+            vec(0.0, 0.82, 0.0), vec(0.0, 0.98, 0.0), vec(0.0, 1.28, 0.0)
+            vec(0.19, 1.17, 0.0), vec(0.335, 0.965, 0.0), vec(-0.19, 1.17, 0.0), vec(-0.335, 0.965, 0.0)
+            vec(0.095, 0.76, 0.0), vec(0.11, 0.43, 0.012), vec(0.11, 0.12, 0.0)
+            vec(-0.095, 0.76, 0.0), vec(-0.11, 0.43, 0.012), vec(-0.11, 0.12, 0.0)
+            vec(0.0, 1.57, -0.015), o, o, o
+        ]
+    }
+}
+pub fn monkey_rig() -> Rig { ape(1.0, 0.0) }
+pub fn king_rig() -> Rig { ape(2.6, 0.05) }
+priv fn ape(s: f32, wide: f32) -> Rig {
+    let r = Rig {
+        parent: [0, 0, 1, 1, 3, 1, 5, 0, 7, 0, 9, 0, 11, 12, 13, 2, 2]
+        bind: [
+            vec(0.0, 0.36, 0.0), vec(0.0, 0.55, 0.0), vec(0.0, 0.67, 0.01)
+            vec(0.115 + wide, 0.6, 0.0), vec(0.235 + wide, 0.46, 0.0), vec(-0.115 - wide, 0.6, 0.0), vec(-0.235 - wide, 0.46, 0.0)
+            vec(0.08 + wide * 0.6, 0.32, 0.0), vec(0.105 + wide * 0.8, 0.18, 0.02), vec(-0.08 - wide * 0.6, 0.32, 0.0), vec(-0.105 - wide * 0.8, 0.18, 0.02)
+            vec(0.0, 0.3, -0.12 - wide), vec(0.0, 0.3, -0.27 - wide), vec(0.0, 0.42, -0.37 - wide), vec(0.0, 0.58, -0.35 - wide)
+            vec(0.165, 0.81, 0.0), vec(-0.165, 0.81, 0.0)
+        ]
+    }
+    for i in 0..BONES { r.bind[i] = r.bind[i].mul(s) }
+    r
+}
+
+/// Turns about x, then y, then z, in radians. Forward pitch is positive x.
+@derive(Copy)
+pub struct Turn { pub x: f32 = 0.0, pub y: f32 = 0.0, pub z: f32 = 0.0 }
+@derive(Copy)
+pub struct Pose { pub turn: [Turn; 17], pub root: bloodshot.Transform3D, pub squash: f32 }
+pub fn Pose.new(root: bloodshot.Transform3D) -> Pose { Pose { turn: [Turn {}; 17], root, squash: 0.0 } }
+
+pub fn turn_matrix(t: Turn) -> bloodshot.Transform3D {
+    let (sx, cx) = std.f32.sin_cos(t.x)
+    let (sy, cy) = std.f32.sin_cos(t.y)
+    let (sz, cz) = std.f32.sin_cos(t.z)
+    // Rz * Ry * Rx, columns.
+    bloodshot.Transform3D {
+        x: vec(cz * cy, sz * cy, -sy)
+        y: vec(cz * sy * sx - sz * cx, sz * sy * sx + cz * cx, cy * sx)
+        z: vec(cz * sy * cx + sz * sx, sz * sy * cx - cz * sx, cy * cx)
+        origin: vec(0.0, 0.0, 0.0)
+    }
+}
+
+/// Writes 12 numbers per bone (three rows) for one character, from `base` bones into `out`. Returns where each bone is.
+pub fn Pose.write(p: Pose, r: Rig, base: u64, mut out: [f32]) -> [bloodshot.V3; 17] {
+    let w: [bloodshot.Transform3D; 17] = [bloodshot.Transform3D {}; 17]
+    let root = p.root.scaled(1.0 - p.squash * 0.5, 1.0 + p.squash, 1.0 - p.squash * 0.5)
+    let places: [bloodshot.V3; 17] = [vec(0.0, 0.0, 0.0); 17]
+    for i in 0..BONES {
+        let local = turn_matrix(p.turn[i])
+        let j = r.parent[i]
+        local.origin = if i == 0 { r.bind[0] } else { r.bind[i].sub(r.bind[j]) }
+        w[i] = if i == 0 { root.compose(local) } else { w[j].compose(local) }
+        places[i] = w[i].origin
+        let m = w[i]
+        let t = m.origin.sub(m.vector(r.bind[i]))
+        let o = (base + i) * 12
+        out[o] = m.x.x; out[o + 1] = m.y.x; out[o + 2] = m.z.x; out[o + 3] = t.x
+        out[o + 4] = m.x.y; out[o + 5] = m.y.y; out[o + 6] = m.z.y; out[o + 7] = t.y
+        out[o + 8] = m.x.z; out[o + 9] = m.y.z; out[o + 10] = m.z.z; out[o + 11] = t.z
+    }
+    places
+}
