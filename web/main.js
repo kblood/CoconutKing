@@ -71,7 +71,7 @@ async function boot() {
   }
   // Keeps the frame rate up: first fewer pixels, then a simpler picture, as long as the player has not chosen.
   function pace(ms) {
-    fps += (1000 / ms - fps) * .05; if (test || ms > 250) return
+    fps += (1000 / ms - fps) * .05; if (test || ms > 700) return
     if (ms > 21) { slow += ms; fast = 0 } else { slow = Math.max(0, slow - ms * 2); fast += ms }
     if (slow > 1300) { slow = 0; if (gfx.scale > .62) gfx.scale *= .85; else if (!chosen && tier < 3) { tier++; gfx.scale = 1; gfx.setTier(tier) } falls++ } else if (fast > 9000 && gfx.scale < 1 && falls < 4) { fast = 0; gfx.scale = Math.min(1, gfx.scale / .85) }
   }

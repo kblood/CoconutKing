@@ -138,7 +138,7 @@ void main() {
 #if TIER < 3
   vec2 nu = abs(n.y) > .7 ? vO.xz : (abs(n.x) > abs(n.z) ? vO.zy : vO.xy);
   if (vM == 10) {                                                                                      // a crown: overlapping leaves with a ragged edge
-    vec3 w = abs(n); w *= w; w /= w.x + w.y + w.z; vec3 q = vO * .19 + vSeed;
+    vec3 w = abs(n); w *= w; w /= w.x + w.y + w.z; vec3 q = vO * (vO.y < 2.5 ? .52 : .19) + vSeed;
     vec4 a = texture(tNoise, q.zy), b = texture(tNoise, q.xz + .37), e = texture(tNoise, q.xy + .71);
     float leaf = dot(w, vec3(a.b, b.b, e.b)), edge = abs(dot(n, v)), thin = smoothstep(90., 30., dist);
     if (edge < (.46 - leaf * .75) * thin) discard;
@@ -243,9 +243,9 @@ void main() {
   int blade = gl_VertexID / 9, k = gl_VertexID % 9; int m[9] = int[9](0, 1, 2, 2, 1, 3, 2, 3, 4); int c = m[k];
   float t = c < 2 ? 0. : c < 4 ? .55 : 1., side2 = c == 4 ? 0. : (c % 2 == 0 ? -1. : 1.) * (c < 2 ? 1. : .72);
   float yaw = r0 * 6.283 + float(blade) * 2.1, tall = (.24 + .4 * r1 * (.4 + noise)) * ok * (1. + .12 * float(blade)), lean = .16 + .22 * r2;
-  bool flower = r2 > .965 && blade == 0;
-  vec2 f = vec2(sin(yaw), cos(yaw)), a = vec2(f.y, -f.x); float w = flower ? (c < 2 ? .012 : c < 4 ? .058 : 0.) : .028 + .014 * r0;
-  vec3 p = vec3(xz.x, h - .03, xz.y); p.xz += a * side2 * w * (1. + dist * .035) + f * (lean * t * t * tall + .05 * float(blade)); p.y += flower ? tall * 1.05 + (c < 2 ? 0. : c < 4 ? .05 : .035) : tall * t; if (flower) p.xz += f * (c == 4 ? .05 : 0.);
+  bool flower = r2 > .965;
+  vec2 f = vec2(sin(yaw), cos(yaw)), a = vec2(f.y, -f.x); float w = flower ? (c < 2 ? .01 : c < 4 ? .036 : 0.) : .028 + .014 * r0;
+  vec3 p = vec3(xz.x, h - .03, xz.y); p.xz += a * side2 * w * (1. + dist * .035) + (flower ? vec2(0.) : f * (lean * t * t * tall + .05 * float(blade))); p.y += flower ? (.3 + .4 * r1 * noise) * ok + t * .03 : tall * t; if (flower) p.xz += f * t * .09;
   float gust = textureLod(tNoise, xz * .012 + vec2(T * .035, T * .02), 0.).r; vec2 wind = vec2(.5, .3) * (gust - .28) * 1.1 + sin(T * 3.3 + xz * 2.1) * .05; p.xz += wind * t * t * tall * 1.5;
   vec2 d = p.xz - uHero.xz; float l = length(d), push = smoothstep(.95, .2, l) * smoothstep(1.2, .2, abs(uHero.y - h)); p.xz += d / max(l, .05) * push * .32 * t; p.y -= push * tall * .6 * t;
   float n2 = textureLod(tNoise, xz * .021, 0.).r; vec3 g = mix(lin(vec3(.19, .48, .13)), lin(vec3(.47, .70, .19)), clamp(n2 * 1.5 - .3 + (r0 - .5) * .4, 0., 1.));
@@ -292,7 +292,7 @@ void main() { vec3 p = aW.xyz; if (uSea > .5) { p.xz += floor(uEye.xz / 4.) * 4.
 in vec3 vP; in float vA; uniform float uSea;
 void main() {
   vec2 uv = mapUV(vP.xz); bool on = all(greaterThan(uv, vec2(.002))) && all(lessThan(uv, vec2(.998)));
-  if (vA >= 0. && uSea < .5 && vP.y > 4.7 && vP.y < 5.2 && length((vP.xz - vec2(-72., -46.)) * vec2(.86, 1.)) < 16.8) discard;
+  if (vA >= 0. && uSea < .5 && vP.y > 4.7 && vP.y < 5.2 && length((vP.xz - vec2(-72., -46.)) * vec2(.86, 1.)) < 16.94) discard;
   float deep = on ? vP.y - texture(tHeight, uv).r : 9.; if (deep < 0.) discard;
   vec3 d = uEye.xyz - vP; float dist = length(d); vec3 v = d / dist;
   vec2 flow = vA >= 0. ? vec2(0., -T * .32) : vec2(T * .03, T * .021), w = vP.xz * .085;
@@ -321,7 +321,7 @@ void main() {
   float a = texture(tNoise, vec2(x * .16, y * .035 - T * .55)).g, b = texture(tNoise, vec2(x * .33 + .3, y * .05 - T * .8)).g, c = texture(tNoise, vec2(x * .5, y * .16 - T * 1.1)).b;
   float edge = 3.75 - abs(x) + (a - .5) * 1.1; if (edge < 0.) discard;
   // Fed mouths: the curtain parts from the middle.
-  float gap = o * 2.9 * smoothstep(5.5, 10., y) - abs(x) + (b - .5) * .8; if (gap > 0.) discard;
+  float gap = o * 2.9 * smoothstep(5.5, 10., y) - abs(x) + mix(-.6, (b - .5) * .8, min(o * 5., 1.)); if (gap > 0.) discard;
   float s = a * .6 + b * .5; vec3 col = mix(lin(vec3(.30, .72, .88)), lin(vec3(.80, .97, 1.)), smoothstep(.42, .60, s)); col = mix(col, vec3(1.15), smoothstep(.62, .68, s) + smoothstep(.5, .0, edge) * .7 + smoothstep(-.5, 0., gap) * step(.01, o) + smoothstep(12.2, 14.8, y + c * 1.5));
   float shade = cloudShade(vP); col *= mix(.72, 1.12, shade); put(fog(col, vP), clamp(.78 + smoothstep(.5, .65, s), 0., 1.));
 }`,
