@@ -292,7 +292,7 @@ void main() { vec3 p = aW.xyz; if (uSea > .5) { p.xz += floor(uEye.xz / 4.) * 4.
 in vec3 vP; in float vA; uniform float uSea;
 void main() {
   vec2 uv = mapUV(vP.xz); bool on = all(greaterThan(uv, vec2(.002))) && all(lessThan(uv, vec2(.998)));
-  if (vA >= 0. && uSea < .5 && vP.y > 4.7 && vP.y < 5.2 && length((vP.xz - vec2(-72., -46.)) * vec2(.86, 1.)) < 16.94) discard;
+  float pond = smoothstep(14.6, 16.9, length((vP.xz - vec2(-72., -46.)) * vec2(.86, 1.))); bool byPond = uSea < .5 && vP.y > 4.7 && vP.y < 5.2;
   float deep = on ? vP.y - texture(tHeight, uv).r : 9.; if (deep < 0.) discard;
   vec3 d = uEye.xyz - vP; float dist = length(d); vec3 v = d / dist;
   vec2 flow = vA >= 0. ? vec2(0., -T * .32) : vec2(T * .03, T * .021), w = vP.xz * .085;
@@ -309,7 +309,7 @@ void main() {
   float fall = distance(vP.xz, vec2(-72., -60.2)); if (vP.y > 4.) foam = max(foam, smoothstep(3.4, 1.2, fall + cell * 3.));
   c = mix(c, vec3(.93, 1., 1.) * mix(.6, 1.2, shade), foam);
   vec3 h = normalize(uSun.xyz + v); c += vec3(1.7, 1.5, 1.1) * smoothstep(.5, .75, pow(max(dot(normalize(vec3((a - .5) * .9, 1., (b - .5) * .9)), h), 0.), 90.)) * shade;
-  float al = clamp(max(mix(.35, .95, k), max(foam, f)), 0., 1.) * smoothstep(0., .05, deep); c = fog(c, vP); put(c, al);
+  float al = clamp(max(mix(.35, .95, k), max(foam, f)), 0., 1.) * smoothstep(0., .05, deep); if (byPond) al *= vA >= 0. ? pond : 1. - pond * pond; c = fog(c, vP); put(c, al);
 }`,
 }
 export const fall = {

@@ -105,10 +105,13 @@ pub fn ground_at(n: bloodshot.Noise, trails: [Vec<Knot>], water: [Knot], x: f32,
     let rock: f32 = smooth(18.0, 30.0, h + fine * 6.0)
     let wet: f32 = 0.0
     // Raised ground the ruins are cut into.
-    let up = inside(x, z, FALL_X - 34.0 + fine * 5.0, FALL_X + 30.0 + fine * 5.0, -120.0, FALL_Z - 0.5 + fine * 1.4, 3.0)
+    // Their far edges wander, so that no straight line shows from above.
+    let wx = x + n.fbm2(x * 0.03 + 7.0, z * 0.03, 3) * 11.0
+    let wz = z + n.fbm2(x * 0.03, z * 0.03 + 31.0, 3) * 16.0 * smooth(-74.0, -92.0, z)
+    let up = inside(wx, wz, FALL_X - 34.0 + fine * 5.0, FALL_X + 30.0 + fine * 5.0, -120.0, FALL_Z - 0.5 + fine * 1.4, 3.0)
     h = mix(h, PLATEAU_H + hills * 3.0 + fine * 0.8, up)
-    h = mix(h, SUN_H + 5.6 + fine * 0.7, inside(x, z, SUN_X - 13.0, SUN_X + 13.0, -124.0, SUN_DOOR_Z, 7.0))
-    h = mix(h, PLAZA_H + 6.5 + fine * 0.8, inside(x, z, -15.0, 15.0, VAULT_Z - 13.0, GATE_Z - 1.0, 4.0))
+    h = mix(h, SUN_H + 5.6 + fine * 0.7, inside(x + (wx - x) * 0.6, wz, SUN_X - 13.0, SUN_X + 13.0, -124.0, SUN_DOOR_Z, 7.0))
+    h = mix(h, PLAZA_H + 6.5 + fine * 0.8, inside(x + (wx - x) * 0.6, z + (wz - z) * 0.5, -15.0, 15.0, VAULT_Z - 13.0, GATE_Z - 1.0, 5.0))
     // Trails and clearings.
     for t in trails {
         let (d, th) = along(t, x, z)

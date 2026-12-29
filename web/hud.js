@@ -119,6 +119,7 @@ const CSS = `
 .ck-subtitle{margin:.4em 0 1.2em;font-size:clamp(14px,3vh,22px);color:#fff4c7;text-shadow:0 2px 0 #3a2210}
 .ck-menu{pointer-events:none;display:flex;flex-direction:column;align-items:center}
 .ck-menu .ck-btn{min-width:min(70vw,300px)}
+@media (min-width:900px) and (min-aspect-ratio:4/3){.ck-title{align-items:flex-end;padding-right:3vw;background:linear-gradient(90deg,rgba(30,40,10,0) 55%,rgba(30,40,10,.5) 100%)}.ck-title>*{width:min(37vw,700px)}.ck-title .ck-logo{font-size:min(12vh,4.9vw)}}
 .ck-loading{background:radial-gradient(ellipse at 50% 35%,#7fcf5a 0%,#2f7d32 60%,#173d1a 100%);color:#fff4c7}
 .ck-coco{position:relative;width:clamp(120px,28vh,240px);height:clamp(120px,28vh,240px);border-radius:50%;background:radial-gradient(circle at 35% 30%,#a8733c,#6b3f1b 70%);border:6px solid #3a2210;box-shadow:0 8px 0 #1d1108,inset -12px -14px 0 rgba(0,0,0,.25);overflow:hidden;animation:ck-bob 1.6s ease-in-out infinite}
 .ck-coco-milk{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 40% 35%,#fffdf2,#f0e8cf);clip-path:inset(100% 0 0 0 round 50%);transition:clip-path .25s linear}
@@ -744,6 +745,7 @@ export function createHud(root, options = {}) {
       }
     }
     const list = Array.isArray(s.markers) ? s.markers : []
+    const taken = [] // where a distance is already written: numbers never overlap
     for (let i = 0; i < list.length; i++) {
       const m = list[i]
       const e = markerEntry(i)
@@ -761,7 +763,10 @@ export function createHud(root, options = {}) {
         e.cls = cls
         e.el.className = cls
       }
-      const label = Number.isFinite(m.dist) ? distLabel(m.dist) : ''
+      const at = parseFloat(p.left)
+      const free = !p.edge && taken.every((q) => Math.abs(q - at) > 11)
+      if (free) taken.push(at)
+      const label = free && Number.isFinite(m.dist) ? distLabel(m.dist) : ''
       if (e.label !== label) {
         e.label = label
         e.lab.textContent = label

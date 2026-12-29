@@ -44,7 +44,8 @@ async function boot() {
     if (mode !== 'title') return; mode = 'wipe'; input.lock(); await hud.wipe(true, 420); core.init(); if (from) core.load(from); core.begin(); hud.hideTitle(); if (touch) hud.touchControls(h => input.touch(h)); mode = 'play'; input.start(); await hud.wipe(false, 520)
   }
   async function restart() { mode = 'wipe'; ended = false; input.stop(); input.lock(); await hud.wipe(true, 420); core.init(); core.begin(); hud.hideTitle(); hud.showTitle({ hasSave: false }); hud.hideTitle(); mode = 'play'; input.start(); await hud.wipe(false, 520) }
-  function pause(yes) { if (yes && mode === 'play') { mode = 'pause'; input.stop(); input.unlock(); hud.pause(true); audio.sleep(true) } else if (!yes && mode === 'pause') { mode = 'play'; hud.pause(false); audio.sleep(false); input.start(); input.lock() } }
+  const keep = () => { if (mode === 'play' || mode === 'map') { saved = core.save(); write('.save', saved) } }; addEventListener('pagehide', keep)
+  function pause(yes) { if (yes && mode === 'play') { keep(); mode = 'pause'; input.stop(); input.unlock(); hud.pause(true); audio.sleep(true) } else if (!yes && mode === 'pause') { mode = 'play'; hud.pause(false); audio.sleep(false); input.start(); input.lock() } }
   function chart(yes) {
     if (yes && mode === 'play') { mode = 'map'; input.stop(); input.unlock(); const marks = Object.entries(PLACES).map(([kind, [x, z]]) => ({ kind, x, z, done: kind === 'sun' ? idol(0) > 0 : kind === 'water' ? idol(1) > 0 : kind === 'moon' ? idol(2) > 0 : false })); TREASURES.forEach(([x, z], i) => { const f = s.found >> i & 1; if (f || s.shown >> i & 1) marks.push({ kind: 'treasure', x, z, done: !!f }) }); map ??= drawMap(terrain); hud.openMap({ canvas: map, player: { x: s.hero[0], z: s.hero[2], heading: Math.PI - s.heroYaw }, marks, extent: 192, size: 620 }) }
     else if (!yes && mode === 'map') { mode = 'play'; hud.closeMap(); input.start(); input.lock() }
