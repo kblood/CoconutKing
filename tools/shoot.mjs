@@ -19,9 +19,9 @@ try {
   for (const n of names) {
     const v = VIEWS[n]; if (v === undefined) { console.log('no view', n); continue }
     const r = await page.evaluate(async (v, time) => {
-      const c = ck.core; c.init()
+      const c = ck.core, draw = ck.gfx.draw; ck.gfx.draw = () => {}; c.init()
       if (v) { const G = 385, i = Math.round(v[0] + 192), j = Math.round(v[1] + 192), h = Math.max(c.f32[(c.hs >> 2) + j * G + i], 0), x = v[4] || {}; c.load([1, v[0], h + .1, v[1], 3, 5, 2, x.found || 0, x.shown || 0, x.idols || 0, x.fed || 0, 0xfffff, 9, 0, 0, 0]); c.begin(); document.querySelector('#hud').style.visibility = 'hidden'; ck.mode = 'play'; const want = Math.PI - v[2] * Math.PI / 180; ck.frame(1 / 60, {}); let d = want - ck.s.camYaw; ck.frame(1 / 60, { lookX: -d, lookY: v[3] - .1 }) }
-      for (let i = 0; i < 40; i++) ck.frame(1 / 60, {}); const png = ck.gfx.canvas.toDataURL('image/png'), s = ck.s, g = ck.gfx, res = { png, insts: s.insts, calls: g.calls, tris: Math.round(g.tris), err: g.gl.getError(), at: [...s.hero].map(q => +q.toFixed(1)) }
+      for (let i = 0; i < 40; i++) ck.frame(1 / 60, {}); ck.gfx.draw = draw; for (let i = 0; i < 2; i++) ck.frame(1 / 60, {}); const png = ck.gfx.canvas.toDataURL('image/png'), s = ck.s, g = ck.gfx, res = { png, insts: s.insts, calls: g.calls, tris: Math.round(g.tris), err: g.gl.getError(), at: [...s.hero].map(q => +q.toFixed(1)) }
       if (time) { const px = new Uint8Array(4), flush = () => g.gl.readPixels(0, 0, 1, 1, g.gl.RGBA, g.gl.UNSIGNED_BYTE, px); flush(); let a = performance.now(); for (let i = 0; i < 60; i++) ck.frame(1 / 60, {}); const cpu = performance.now() - a; flush(); res.ms = +((performance.now() - a) / 60).toFixed(2); res.cpu = +(cpu / 60).toFixed(2) }
       return res
     }, v, !!o.time)
