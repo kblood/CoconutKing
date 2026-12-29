@@ -232,7 +232,7 @@ const CSS = `
 @keyframes ck-tailwag{0%,100%{transform:rotate(-10deg)}50%{transform:rotate(12deg)}}
 @keyframes ck-pop{0%{transform:scale(.6)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
 @media (min-width:1600px) and (min-height:900px){.ck-compass{width:min(40vw,600px);height:72px}.ck-card{top:40px}.ck-card.ck-north{top:24px}.ck-card.ck-mid,.ck-card.ck-tick{top:42px}.ck-mk{width:34px;height:34px;top:6px}.ck-mk-d{font-size:13px}}
-@media (orientation:portrait) and (max-width:600px){.ck-logo{font-size:11vw}.ck-prompt{white-space:normal;width:max-content;max-width:92vw;text-align:center}.ck-stick{width:34vw;height:34vw}.ck-tbtns{gap:8px}.ck-tbtn{width:17vw;height:17vw}}
+@media (orientation:portrait) and (max-width:600px){.ck-logo{font-size:11vw}.ck-prompt{white-space:normal;width:max-content;max-width:92vw;text-align:center}.ck-stick{width:34vw;height:34vw}.ck-compass{top:150px;width:92vw}.ck-touch .ck-prompt{bottom:calc(34vw + 50px)}.ck-touch .ck-say{bottom:calc(34vw + 110px);width:94vw}.ck-tbtns{gap:8px}.ck-tbtn{width:17vw;height:17vw}}
 @media (prefers-reduced-motion:reduce){.ck-root *,.ck-root *::before,.ck-root *::after{animation:none!important;transition:none!important}}
 `
 
