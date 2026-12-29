@@ -1,0 +1,24 @@
+# Pictures of the real page, drawn in software on a GitHub machine. Good for looks and shader errors, not for speed.
+name: pictures
+on:
+  workflow_dispatch:
+    inputs:
+      args: { description: Arguments for tools/shoot.mjs, default: '--views=title,beach,trail,plaza,fall' }
+      tool: { description: Script in tools to run, default: shoot }
+permissions: { contents: read }
+jobs:
+  shoot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p /tmp/node && cd /tmp/node && npm init -y >/dev/null && npm i --silent puppeteer-core@24
+      - run: node "tools/$TOOL.mjs" $ARGS
+        env:
+          CK_NODE: /tmp/node/package.json
+          CK_CHROME: /usr/bin/google-chrome
+          TOOL: ${{ inputs.tool }}
+          ARGS: ${{ inputs.args }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: pictures, path: shots/web }
