@@ -278,6 +278,8 @@ pub fn king_hint(mut g: Game) {
     let p = vec(KING_X, PLAZA_H + 3.0, KING_Z)
     sound(mut g, 7, p, 0.9)
     if g.gate > 0.0 { say(mut g, 0, 6); return }
+    // An idol in the bag goes in the gate first.
+    for i in 0..3u64 { if g.idols[i] == 1 { say(mut g, 0, 8); return } }
     let turn = (g.time * 0.13).to_u32() % 3
     for k in 0..3u32 { let i = (turn + k) % 3; if g.idols[i.to_u64()] == 0 { say(mut g, 0, 1 + i); return } }
     say(mut g, 0, 4)

@@ -31,8 +31,9 @@ On a touch screen there is a stick and three buttons; drag anywhere else to look
 - `pkg/bloodshot`, `pkg/motion`: Blood's own 3D kit and spring animation, see `PROVENANCE.md`.
 - `web/`: a small WebGL2 renderer without libraries (`gl.js`, `shaders.js`), interface, input and sound. `core.js` is the only file that knows the
   WebAssembly memory. Models are built by workers behind the loading screen.
-- `tools/`: `build.sh` compiles, `play.mjs` lets a robot play the game from start to end without a browser, `shoot.mjs` takes pictures of the real
-  page, `look.mjs` draws single models without a graphics card.
+- `tools/`: `build.sh` compiles, `play.mjs` lets a robot play the game from start to end without a browser, `swing.mjs`
+  checks that the lianas are forgiving, `shoot.mjs` takes pictures of the real page, `ui.mjs` clicks and types its way through it, `ci.mjs` runs
+  those two on GitHub, `look.mjs` draws single models without a graphics card.
 
 Four quality levels (high, medium, low, minimal) can be switched while playing. Without a choice the game picks one and lowers the resolution, then
 the level, when the frame rate drops. Nothing is drawn while the game is paused or the tab is hidden.

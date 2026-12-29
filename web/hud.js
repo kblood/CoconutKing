@@ -49,7 +49,7 @@ const ICON = {
 
 const TOAST_ICON = { treasure: 'coins', idol: 'sun', heart: 'heart', banana: 'banana', coconut: 'coconut', monkey: 'monkey', checkpoint: 'checkpoint' }
 const MARK_ICON = { camp: 'camp', gate: 'gate', sun: 'sun', water: 'water', moon: 'moon', treasure: 'chest', monkey: 'monkey' }
-const SPEAKER_ICON = { king: 'crown', sign: 'sign', hero: 'hero', parrot: 'parrot' }
+const SPEAKER_ICON = { king: 'crown', sign: 'sign', hero: 'hero', parrot: 'parrot', monkey: 'monkey' }
 const TREASURE_ICON = ['goblet', 'mask', 'ruby', 'necklace', 'goldmonkey', 'coins', 'chalice', 'mask2', 'stone', 'pearls', 'grinmonkey', 'bigcoin']
 
 // Parchment with torn edges: a jagged square in SVG, seeded so it looks the same every time.
@@ -232,6 +232,7 @@ const CSS = `
 @keyframes ck-tailwag{0%,100%{transform:rotate(-10deg)}50%{transform:rotate(12deg)}}
 @keyframes ck-pop{0%{transform:scale(.6)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
 @media (min-width:1600px) and (min-height:900px){.ck-compass{width:min(40vw,600px);height:72px}.ck-card{top:40px}.ck-card.ck-north{top:24px}.ck-card.ck-mid,.ck-card.ck-tick{top:42px}.ck-mk{width:34px;height:34px;top:6px}.ck-mk-d{font-size:13px}}
+@media (orientation:portrait) and (max-width:600px){.ck-logo{font-size:11vw}.ck-prompt{white-space:normal;width:max-content;max-width:92vw;text-align:center}.ck-stick{width:34vw;height:34vw}.ck-tbtns{gap:8px}.ck-tbtn{width:17vw;height:17vw}}
 @media (prefers-reduced-motion:reduce){.ck-root *,.ck-root *::before,.ck-root *::after{animation:none!important;transition:none!important}}
 `
 
@@ -618,21 +619,24 @@ export function createHud(root, options = {}) {
     modalReturn = back || null
     modalOpen = true
     vis('modal', modal, true)
+    titleLayer.inert = pauseLayer.inert = true
     focusEl(mBack)
   }
   function closeModal() {
     if (!modalOpen) return
     modalOpen = false
     vis('modal', modal, false)
+    titleLayer.inert = pauseLayer.inert = false
     focusEl(modalReturn)
     modalReturn = null
   }
-  modal.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
+  // Wherever the focus is: Escape closes the dialog first, and only the dialog.
+  doc.addEventListener('keydown', (e) => {
+    if (modalOpen && e.key === 'Escape') {
       e.stopPropagation()
       closeModal()
     }
-  })
+  }, true)
 
   // End card.
   const endLayer = make('div', 'ck-end ck-hidden')
@@ -959,6 +963,7 @@ export function createHud(root, options = {}) {
   function pause(open) {
     vis('pause', pauseLayer, !!open)
     if (open) focusEl(btnResume)
+    else closeModal()
   }
 
   function renderEnd() {

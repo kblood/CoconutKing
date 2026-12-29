@@ -48,7 +48,7 @@ export function add(T, b, ok, put) {
       if (b.s.act !== 1) { ok(false, `no vine at ${edge}: ${b.at()} act ${b.s.act}`); return }
       swings++; const from = b.at(); let far = -99
       for (let i = 0; i < 600 && b.s.act === 1; i++) { const x = b.s.hero[0]; const turned = x < far - .02; far = Math.max(far, x); b.step({ y: 1, look: east(), jump: x > target - 2.2 || (turned && x > target - 5) }); if (turned) far = -99 }
-      for (let i = 0; i < 70 && !(i > 10 && Math.abs(b.s.hero[1] - b.lastY) < .001); i++) { b.lastY = b.s.hero[1]; b.step({ y: b.s.hero[0] < target + .8 ? 1 : -.3, look: east() }) }
+      for (let i = 0; i < 70 && !(i > 10 && b.s.hero[1] < 12.4 && Math.abs(b.s.hero[1] - b.lastY) < .001); i++) { b.lastY = b.s.hero[1]; b.step({ y: b.s.hero[0] < target + .8 ? 1 : -.3, look: east() }) }
       ok(b.s.hero[1] > 11.5, `swing ${swings} from ${x0.toFixed(1)}, caught at ${from}, landed ${b.at()}`); if (b.s.hero[1] < 11.5) return
     }
     b.go(113.8, -30, { near: .6, max: 8 }); b.wait(.2); ok(b.s.prompt === 4, 'prompt take ' + b.s.prompt); tap('use'); b.wait(4); ok(b.s.bridge === 1, 'the bridge unrolled')

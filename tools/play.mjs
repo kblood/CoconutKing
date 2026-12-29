@@ -2,7 +2,6 @@
 import { bot } from './bot.mjs'
 const what = process.argv[2] || 'walk', b = await bot(); let bad = 0
 const ok = (c, text) => { console.log((c ? 'ok   ' : 'FAIL ') + text); if (!c) bad++ }
-b.wait(.5); ok(b.s.phase === 0, 'title'); b.core.begin(); b.wait(.5); ok(b.s.phase === 1, 'playing, hero at ' + b.at())
 const put = (x, z, y, extra = {}) => { const s = b.core.save(); s[1] = x; s[2] = y ?? b.h(x, z); s[3] = z; Object.assign(s, extra); b.core.load(s); b.wait(.3) }
 const T = {
   walk() {
@@ -13,6 +12,6 @@ const T = {
   },
 }
 const more = await import('./play_more.mjs').catch(e => { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e }); more?.add(T, b, ok, put)
-for (const k of what === 'all' ? Object.keys(T) : [what]) { console.log('--', k); T[k]() }
+for (const k of what === 'all' ? Object.keys(T) : [what]) { console.log('--', k); b.core.init(); b.look = b.n = b.log.length = 0; b.wait(.5); ok(b.s.phase === 0, 'title'); b.core.begin(); b.wait(.5); ok(b.s.phase === 1, 'playing, hero at ' + b.at()); T[k]() }
 console.log('events', JSON.stringify(b.log.slice(-24))); console.log(`${b.n} frames, ${(b.ms / b.n).toFixed(2)} ms each, worst ${b.max.toFixed(1)}; ${b.s.insts} drawn, ${b.s.batches}+${b.s.shadows} batches, ${b.core.statics} standing`)
 process.exit(bad ? 1 : 0)

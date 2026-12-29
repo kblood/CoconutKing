@@ -8,7 +8,7 @@ import { createHud } from './hud.js'
 
 const args = new URLSearchParams(location.search), test = args.has('test'), KEY = 'coconut-king', $ = id => document.getElementById(id)
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(KEY + k)) ?? d } catch { return d } }, write = (k, v) => { try { localStorage.setItem(KEY + k, JSON.stringify(v)) } catch {} }
-const SAY = [['king', ['hello', 'sun', 'water', 'moon', 'one', 'two', 'open', 'party']], ['sign', ['beach', 'camp', 'sun', 'water', 'moon']], ['hero', { 10: 'boulder', 11: 'nococonut', 12: 'nobanana' }], null, ['monkey', ['dizzy', 'friend', 'here']]]
+const SAY = [['king', ['hello', 'sun', 'water', 'moon', 'one', 'two', 'open', 'party', 'bring']], ['sign', ['beach', 'camp', 'sun', 'water', 'moon']], ['hero', { 10: 'boulder', 11: 'nococonut', 12: 'nobanana' }], null, ['monkey', ['dizzy', 'friend', 'here']]]
 const TOAST = { 1: 'got.banana', 2: 'got.heart', 6: 'got.fall', 7: 'got.all', 10: 'got.idol.0', 11: 'got.idol.1', 12: 'got.idol.2' }, ICON = ['treasure', 'idol', 'heart', 'banana', 'coconut', 'monkey', 'checkpoint'], PROMPT = ['', 'dig', 'open', 'feed', 'take', 'talk', 'grab', 'release', 'place']
 const TREASURES = [[-17, 146], [62.5, 85.5], [-121, 13], [-91, -45], [-62, -80], [-12, -104], [125, 24], [31, 34], [-38, 104], [58, -66], [-30, 34], [45.5, -92]], PLACES = { camp: [0, 122], gate: [0, -30], sun: [34, -62], water: [-72, -58], moon: [104, -30] }
 const FOV = 1.02
@@ -36,7 +36,7 @@ async function boot() {
   function on(name, v) {
     if (audio && !args.has('nosound')) audio.wake()
     if (['start', 'continue', 'restart', 'resume'].includes(name)) audio?.play(25, .5)
-    if (name === 'start') play(null); else if (name === 'continue') play(saved); else if (name === 'restart') { saved = null; write('.save', null); hud.pause(false); restart() } else if (name === 'resume') { if (ended) { ended = false; mode = 'play'; input.start(); input.lock() } else pause(false) } else if (name === 'pause') pause(mode === 'play'); else if (name === 'map') chart(mode !== 'map')
+    if (name === 'start') play(null); else if (name === 'continue') play(saved); else if (name === 'restart') { saved = null; write('.save', null); hud.pause(false); audio.sleep(false); restart() } else if (name === 'resume') { if (ended) { ended = false; mode = 'play'; input.start(); input.lock() } else pause(false) } else if (name === 'pause') pause(mode === 'play'); else if (name === 'map') chart(mode !== 'map')
     else if (name === 'quality') { tier = v; chosen = true; set.quality = v; gfx.scale = 1; gfx.setTier(v).then(() => { dirty = true }) } else if (name === 'volume') { set.volume = v; audio.volume = v } else if (name === 'music') { set.music = v; audio.music = v } else if (name === 'lang') set.lang = v; else if (name === 'invertY') { set.invertY = v; input.invert = v } else if (name === 'sensitivity') { set.sensitivity = v; input.sensitivity = v }
     if (['quality', 'volume', 'music', 'lang', 'invertY', 'sensitivity'].includes(name)) write('.settings', set)
   }
@@ -52,7 +52,7 @@ async function boot() {
   }
   const idol = i => s.idols >> i * 2 & 3
   function news(e) {
-    if (e.id === 1) audio.play(e.a, e.v, e, s); else if (e.id === 2) { const w = SAY[e.a]; if (w?.[1][e.b]) hud.say('who.' + w[0].replace('monkey', 'monkey'), `${w[0]}.${w[1][e.b]}`, e.v) } else if (e.id === 3) hud.toast(TOAST[e.a] || 'got.checkpoint', ICON[e.b]); else if (e.id === 4) hud.found(e.a); else if (e.id === 5) { hurt = 1; hud.hurt(); shake(.7, 180) }
+    if (e.id === 1) audio.play(e.a, e.v, e, s); else if (e.id === 2) { const w = SAY[e.a]; if (w?.[1][e.b]) hud.say('who.' + w[0], `${w[0]}.${w[1][e.b]}`, e.v) } else if (e.id === 3) hud.toast(TOAST[e.a] || 'got.checkpoint', ICON[e.b]); else if (e.id === 4) hud.found(e.a); else if (e.id === 5) { hurt = 1; hud.hurt(); shake(.7, 180) }
     else if (e.id === 6) hud.wipe(!!e.a, e.v * 1000); else if (e.id === 7) { ended = true; mode = 'end'; input.stop(); input.unlock(); hud.ending({ minutes: Math.max(1, Math.round(e.v / 60)), treasures: bits(s.found), treasuresTotal: 12 }) } else if (e.id === 8) { saved = core.save(); write('.save', saved) }
   }
   const shake = (strong, ms) => { try { input.pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: strong * .6 }); if (touch) navigator.vibrate?.(ms / 3) } catch {} }

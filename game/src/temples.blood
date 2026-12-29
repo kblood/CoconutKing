@@ -37,7 +37,7 @@ pub fn vines_move(mut g: Game) {
     for i in 0..VINES {
         if g.vines[i].busy != 0 { continue }
         let v = g.vines[i]
-        let goal = std.f32.sin(g.time * 1.15 + i.to_f32() * 1.9) * 0.3
+        let goal = std.f32.sin(g.time * 1.15 + i.to_f32() * 1.9) * if i < 3 { 0.17f32 } else { 0.3 }
         v.a += (goal - v.a) * std.f32.min(1.0, g.dt * 2.2)
         g.vines[i] = v
     }

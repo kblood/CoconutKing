@@ -15,6 +15,7 @@ export function createAudio(crew) {
     },
     set volume(v) { volume = v; if (main) main.gain.setTargetAtTime(v, ctx.currentTime, .03) },
     set music(on) { musicOn = on; if (music) music.gain.setTargetAtTime(on ? .42 : 0, ctx.currentTime, .2) },
+    get state() { return ctx?.state },
     sleep(on) { quiet = on; if (ctx) on ? ctx.suspend() : ctx.resume() },
     play(id, loud = 1, at, s) {
       if (!ctx || ctx.state !== 'running' || live > 26) return; const now = ctx.currentTime; if (now - (last.get(id) ?? -9) < .035) return

@@ -173,7 +173,7 @@ pub fn hero_move(mut g: Game, in: Input, hs: [f32], st: [Inst], cs: [u32], ks: [
             let hand = vine_point(v, v.len - 0.9)
             let dx = h.p.x - hand.x
             let dz = h.p.z - hand.z
-            if dx * dx + dz * dz < 4.0 && h.p.y + 1.7 > hand.y - 2.0 && h.p.y + 1.7 < hand.y + 1.9 {
+            if dx * dx + dz * dz < 6.8 && h.p.y + 1.7 > hand.y - 2.0 && h.p.y + 1.7 < hand.y + 1.9 {
                 h.act = SWINGING; h.act_t = 0.0; h.vine = i.to_u32()
                 v.busy = 1
                 let push = std.f32.max(1.35, std.f32.abs(h.v.x) / v.len * 1.3)
@@ -214,6 +214,13 @@ priv fn hero_swing(mut g: Game, wx: f32, wz: f32) {
         h.act = WALKING; h.act_t = 0.0; h.on_ground = 0; h.vine_free = 0.7
         let out = v.w * r
         h.v = vec(out * std.f32.cos(v.a) * 1.12 + wx * 1.6, std.f32.max(3.6, out * std.f32.sin(v.a) * 0.7 + 5.2), wz * 2.0)
+        // Over the ravine a jump the player means to make goes far enough to land on the next stop.
+        if h.vine < 3 && std.f32.abs(wx) > 0.3 {
+            let dir = if wx > 0.0 { 1.0f32 } else { -1.0 }
+            let best: f32 = 99.0
+            for x in [69.4f32, 82.5, 93.0, 107.0] { let d = (x - h.p.x) * dir; if d > 0.0 && d < best { best = d } }
+            if best < 6.2 { h.v.x = dir * std.f32.max(h.v.x * dir, best / 0.72); h.v.y = std.f32.max(h.v.y, 6.4) }
+        }
         v.busy = 0
         sound(mut g, 2, h.p, 0.8)
     }

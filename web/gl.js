@@ -39,13 +39,14 @@ export class Renderer {
     for (let i = 0, n = gl.getProgramParameter(q.p, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(q.p, i).name, l = gl.getUniformLocation(q.p, a); if (!l) continue; q.u[a] = l; if (a in UNITS) gl.uniform1i(l, UNITS[a]) }
     gl.deleteShader(q.vs); gl.deleteShader(q.fs)
   }
+  // The old picture stays, settings and all, until the new programs are ready.
   async setTier(tier) {
-    if (tier === this.tier) return; this.tier = tier; const gl = this.gl, t = this.cfg = TIERS[tier], old = this.prog, names = ['model', 'ground', 'sky', 'water', 'fall', 'dots']
+    if (tier === this.tier) return; this.tier = tier; const gl = this.gl, t = TIERS[tier], old = this.prog, names = ['model', 'ground', 'sky', 'water', 'fall', 'dots']
     if (t.shadow) names.push('modelShadow'); if (t.grass) names.push('grass'); if (t.motes) names.push('motes'); if (t.post) names.push('final'); if (t.bloom) names.push('bright', 'down', 'upward'); if (t.rays) names.push('rays')
     const next = {}; for (const n of names) next[n] = this.compile(S[n]); const ext = gl.getExtension('KHR_parallel_shader_compile')
     if (ext) for (const n of names) while (!gl.getProgramParameter(next[n].p, ext.COMPLETION_STATUS_KHR)) await new Promise(r => setTimeout(r, 8))
     if (this.tier !== tier) { for (const n of names) gl.deleteProgram(next[n].p); return }
-    for (const n of names) this.finish(n, next[n]); this.prog = next; if (old) for (const n in old) gl.deleteProgram(old[n].p)
+    for (const n of names) this.finish(n, next[n]); this.prog = next; this.cfg = t; this.drawn = tier; if (old) for (const n in old) gl.deleteProgram(old[n].p)
     if (this.shadowTex) { gl.deleteTexture(this.shadowTex); gl.deleteFramebuffer(this.shadowFb); this.shadowTex = null }
     const n = t.shadow || 1; gl.activeTexture(gl.TEXTURE5); this.shadowTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.shadowTex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, n, n)
     for (const [k, v] of [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v)
@@ -125,7 +126,7 @@ export class Renderer {
   draw(core, s, fov, hurt = 0) {
     const gl = this.gl, c = this.cfg, b = this.block, v = s.v; this.calls = 0; this.tris = 0
     const right = v.subarray(41, 44), up = v.subarray(44, 47)
-    b.set(v.subarray(0, 32)); b.set([...s.eye, s.time, ...s.hero, s.fallOpen, .46 / .9998, .74 / .9998, .49 / .9998, c.shadow ? 1 / c.shadow : 0, c.half, c.post ? 0 : 1, this.tier, c.grass ? c.grass[0] * c.grass[1] * .5 : 0, ...right, this.h, ...up, s.indoors], 32); gl.bindBuffer(gl.UNIFORM_BUFFER, this.ubo); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, b)
+    b.set(v.subarray(0, 32)); b.set([...s.eye, s.time, ...s.hero, s.fallOpen, .46 / .9998, .74 / .9998, .49 / .9998, c.shadow ? 1 / c.shadow : 0, c.half, c.post ? 0 : 1, this.drawn, c.grass ? c.grass[0] * c.grass[1] * .5 : 0, ...right, this.h, ...up, s.indoors], 32); gl.bindBuffer(gl.UNIFORM_BUFFER, this.ubo); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, b)
     gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, this.bones); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 51, 16, gl.RGBA, gl.FLOAT, core.f32, core.bones >> 2)
     const total = this.total(core, s); gl.bindBuffer(gl.ARRAY_BUFFER, this.instBuf); gl.bufferData(gl.ARRAY_BUFFER, MAX_INST * INST_BYTES, gl.DYNAMIC_DRAW); gl.bufferSubData(gl.ARRAY_BUFFER, 0, core.u8, core.out, total * INST_BYTES)
     if (s.dots) { gl.bindBuffer(gl.ARRAY_BUFFER, this.dotBuf); gl.bufferData(gl.ARRAY_BUFFER, MAX_DOTS * DOT_BYTES, gl.DYNAMIC_DRAW); gl.bufferSubData(gl.ARRAY_BUFFER, 0, core.u8, core.dots, s.dots * DOT_BYTES) }
