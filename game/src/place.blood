@@ -139,7 +139,7 @@ priv fn put_places(mut g: Garden, hs: [f32], mut r: Rng) {
         g.tall(CLIFF, FALL_X + 18.4 * s, POND_LEVEL - 1.0, FALL_Z + 0.2, 0.08 * s, 1.1, 2.25)
         g.tall(CLIFF, FALL_X + 24.5 * s, POND_LEVEL - 0.5, FALL_Z + 0.4, -0.1 * s, 1.1, 2.1)
     }
-    g.tall(CLIFF, FALL_X, POND_LEVEL + 8.0, FALL_Z - 1.6, 0.0, 1.35, 0.92)
+    g.tall(CLIFF, FALL_X, POND_LEVEL + 8.0, FALL_Z - 3.4, 0.0, 1.35, 0.92)
     for (i, h) in [(0u32, 2.6f32), (1, 3.4), (2, 2.8)] { let (x, z, yaw) = target_place(i); g.stand(TARGET_HEAD, x, POND_LEVEL + h, z, yaw, 1.0) }
     // The Moon Temple.
     for x in [82.5f32, 93.0] { g.stand(PLATFORM, x, RAVINE_H, RAVINE_Z, 0.0, 1.0) }
@@ -322,9 +322,9 @@ pub fn place_all(seed: u32, hs: [f32], splat: [u32], mut out: [Inst], mut cells:
         let z = -160.0 + j.to_f32() * 5.0
         let y = height_at(hs, x, z)
         let s = slope_at(hs, x, z)
-        if y < 3.0 || s.y > 0.62 || room(ts, ws, x, z) < 0.9 || ravine(x, z).0 < 22.0 || (z > -66.0 && z < -52.0 && x < -44.0) { continue }
+        if y < 3.0 || s.y > 0.62 || r.unit() < 0.42 || room(ts, ws, x, z) < 0.9 || ravine(x, z).0 < 22.0 || (z > -66.0 && z < -52.0 && x < -44.0) { continue }
         let down = std.f32.atan2(s.x, s.z)
-        g.list.push(Inst { p: vec(x, height_at(hs, x + s.x * 3.0, z + s.z * 3.0) - 1.2, z), yaw: down, s: 0.95, sy: 0.9, kind: CLIFF, tint: no_tint() })
+        g.list.push(Inst { p: vec(x, height_at(hs, x + s.x * 3.0, z + s.z * 3.0) - r.range(1.2, 2.6), z), yaw: down + r.range(-0.4, 0.4), s: r.range(0.65, 1.2), sy: r.range(0.7, 1.05), kind: CLIFF, tint: no_tint() })
     } }
     // Counting sort into the cells.
     let total = CELLS * CELLS

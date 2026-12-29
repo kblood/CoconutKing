@@ -86,7 +86,7 @@ export class Renderer {
       strip(rows, across, base, false)
     }
     const first = idx.length; line([[-70, -40, 5], [-62, -16, 4.6], [-58, 12, 3.4], [-66, 46, 2.2], [-78, 82, 1], [-90, 122, .15]], 6.5, 7); line([[-72, -72, 20.4], [-72, -61.4, 20.1]], 3.4, 5)
-    const pond = v.length / 4; for (const r of [0, 5, 10, 14.5, 17]) for (let k = 0; k < 32; k++) v.push(-72 + Math.sin(k / 32 * 6.2832) * r / .86, 5 - (r > 14.5 ? .0 : 0), -46 + Math.cos(k / 32 * 6.2832) * r, -1); strip(5, 32, pond, true)
+    const pond = v.length / 4; for (const r of [0, 5, 10, 14.5, 17]) for (let k = 0; k < 32; k++) v.push(-72 + Math.sin(k / 32 * 6.2832) * r / .86, 5 - Math.max(0, Math.cos(k / 32 * 6.2832)) * Math.max(0, r - 10) / 7 * .18, -46 + Math.cos(k / 32 * 6.2832) * r, -1); strip(5, 32, pond, true)
     this.streams = [first * 4, idx.length - first]
     const f0 = idx.length, fb = v.length / 4; for (let j = 0; j <= 14; j++) { const y = j / 14, drop = y * 15.2; for (let k = 0; k <= 16; k++) v.push(-72 + (k / 16 * 2 - 1) * 4, 20.15 - drop + (j === 0 ? 0 : 0), -61.4 + 1.25 * Math.sqrt(y) + .05 * Math.cos(k * 1.7), drop) } strip(15, 17, fb, false); this.falls = [f0 * 4, idx.length - f0]
     this.waterVao = this.vao(new Float32Array(v), [[0, 4, 16, 0]], new Uint32Array(idx))
@@ -166,7 +166,7 @@ export class Renderer {
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); for (let i = q.length - 1; i > 0; i--) this.pass('upward', q[i], q[i - 1], [.5 / q[i].w, .5 / q[i].h, .9, 0]); gl.disable(gl.BLEND)
       gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, q[0].tex)
     } else { gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, this.noise) }
-    gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, this.ray && ray > .01 ? this.ray.tex : this.noise); this.pass('final', this.scene, null, [c.bloom ? .5 : 0, ray > .01 ? ray : 0, hurt, .62])
+    gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, this.ray && ray > .01 ? this.ray.tex : this.noise); this.pass('final', this.scene, null, [c.bloom ? .16 : 0, ray > .01 ? ray : 0, hurt, .62])
   }
 }
 

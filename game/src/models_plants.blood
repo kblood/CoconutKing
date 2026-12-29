@@ -90,7 +90,7 @@ priv fn plant_fern(lod: u32) -> Model {
     let r = rng(3)
     let stalks = bloodshot.Mesh3D {}
     let leaflets = bloodshot.Mesh3D {}
-    let pairs = if lod == 0 { 3u32 } else { 1 }
+    let pairs = if lod == 0 { 5u32 } else { 2 }
     for i in 0..9u32 {
         let yaw = i.to_f32() * 0.698 + r.range(-0.15, 0.15)
         let reach = r.range(0.62, 0.8)
@@ -101,7 +101,7 @@ priv fn plant_fern(lod: u32) -> Model {
         let c = vec(hd.x * reach, 0.4 * h, hd.z * reach)
         if lod == 2 {
             // Far away: each frond is one arching blade.
-            bloodshot.mesh_append(mut leaflets, leaf(a, yaw, 0.6, reach * 1.3, 0.34, 1.0, 1))
+            bloodshot.mesh_append(mut leaflets, leaf(a, yaw, 1.1, reach * 1.5, 0.3, 1.9, 2))
             continue
         }
         let p1 = plant_bez(a, b, c, 0.5)
@@ -114,11 +114,11 @@ priv fn plant_fern(lod: u32) -> Model {
             let t = 0.3 + 0.6 * j.to_f32() / pairs.to_f32()
             let p = plant_bez(a, b, c, t)
             let lift = plant_bez_lift(a, b, c, t)
-            let side = if j % 2 == 0 { 1.0 } else { -1.0 }
+            let side = 1.0f32
             let len = 0.36 * (1.0 - 0.35 * t)
-            let lf = leaf(p, yaw + side * 0.95, lift - 0.15, len, 0.5 * (1.0 - 0.3 * t), 0.5, 1)
+            let lf = leaf(p, yaw + side * 0.95, lift - 0.15, len, if lod == 0 { 0.17 } else { 0.8 }, 0.5, if lod == 0 { 2 } else { 1 })
             bloodshot.mesh_append(mut leaflets, lf)
-            let lf2 = leaf(p, yaw - side * 0.95, lift - 0.15, len, 0.5 * (1.0 - 0.3 * t), 0.5, 1)
+            let lf2 = leaf(p, yaw - side * 0.95, lift - 0.15, len, if lod == 0 { 0.17 } else { 0.8 }, 0.5, if lod == 0 { 2 } else { 1 })
             bloodshot.mesh_append(mut leaflets, lf2)
         }
     }
@@ -207,7 +207,7 @@ priv fn plant_bush(lod: u32, flowers: bool) -> Model {
     let det = if lod == 0 { 1u32 } else { 0 }
     for (x, y, z, rad) in [(-0.32f32, 0.42f32, 0.12f32, 0.42f32), (0.34, 0.38, -0.1, 0.4), (0.02, 0.72, 0.02, 0.46)] {
         if lod == 2 && x > 0.0 { continue }
-        m.add(ball(vec(x, y, z), vec(rad, rad * 0.9, rad), det), paint2(0x1d6b33, 0x6fcf3a, LEAF).swaying(0.15, 0.35).shaded(0.6))
+        m.add(ball(vec(x, y, z), vec(rad, rad * 0.9, rad), det), paint2(0x1d6b33, 0x6fcf3a, CROWN).swaying(0.15, 0.35).shaded(0.6))
     }
     let r = rng(19)
     let nl = if lod == 0 { if flowers { 2u32 } else { 4 } } else { 2 }
@@ -546,11 +546,12 @@ priv fn plant_cliff(lod: u32) -> Model {
         let k = i.to_f32()
         // Each stratum is a chunky rounded slab 6 m wide and 3 m deep, shifted a little so the ledges show.
         let odd = i % 2
-        let x = 0.3 * std.f32.sin(k * 3.1)
-        let z = if odd == 0 { 0.0 } else { 0.3 }
-        let mesh = boulder(vec(3.0 + 0.15 * std.f32.cos(k), hh * 0.5, 1.5), 300 + i, det, 0.12)
+        let x = 0.75 * std.f32.sin(k * 2.3 + 0.6)
+        let z = if odd == 0 { 0.0 } else { 0.35 }
+        let wide = 1.0 + 0.24 * std.f32.cos(k * 1.9)
+        let mesh = boulder(vec(2.7 * wide, hh * 0.62, 1.45 * wide), 300 + i, det, 0.42)
         bloodshot.mesh_transform(mut mesh, at(x, k * sp + hh * 0.5, z))
-        plant_rock_add(mut m, mesh, plant_strata(i), 0x5fb83a)
+        plant_rock_add(mut m, mesh, plant_strata(i), if i + 1 == layers { 0x5fb83a } else { plant_strata(i) })
     }
     if lod < 2 {
         let b1 = boulder(vec(0.9, 0.6, 0.8), 301, det, 0.3)

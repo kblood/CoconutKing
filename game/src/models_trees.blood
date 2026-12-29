@@ -24,7 +24,7 @@ priv fn tree_hose(path: [(f32, f32, f32, f32)], sides: u64, steps: u64, hint: bl
 }
 /// A lumpy leafy puff: a rough ball centred on `c` with radii `r`.
 priv fn tree_puff(c: bloodshot.V3, r: bloodshot.V3, seed: u32, detail: u32) -> bloodshot.Mesh3D {
-    let m = boulder(r, seed, detail, 0.16)
+    let m = boulder(r, seed, detail, 0.22)
     bloodshot.mesh_transform(mut m, bloodshot.Transform3D.at(c))
     m
 }
@@ -64,7 +64,7 @@ priv fn tree_giant(lod: u32) -> Model {
             let (s, c) = std.f32.sin_cos(a)
             m.add(tree_hose([(1.0 * c, 4.4, 1.0 * s, 0.55), (2.3 * c, 0.6, 2.3 * s, 0.3), (3.1 * c, 0.03, 3.1 * s, 0.13)], 4u64, 1, vec(-s, 0.0, c)), wood)
         }
-        let crown = paint2(0x1d6b2c, 0x8ee04e, LEAF).shaded(0.5).swaying(0.3, 0.6)
+        let crown = paint2(0x1d6b2c, 0x8ee04e, CROWN).shaded(0.5).swaying(0.3, 0.6)
         for i in 0..3u32 {
             let a = i.to_f32() * 2.094 + 0.4
             let (s, c) = std.f32.sin_cos(a)
@@ -89,7 +89,7 @@ priv fn tree_giant(lod: u32) -> Model {
         let (s, c) = std.f32.sin_cos(a)
         m.add(tree_hose([(0.6 * c, 13.8, 0.6 * s, 0.65), (2.5 * c, 15.8, 2.5 * s, 0.42), (4.5 * c, 17.4, 4.5 * s, 0.26), (6.2 * c, 18.8, 6.2 * s, 0.13)], hs, 2, vec(-s, 0.0, c)), wood)
     }
-    let crown = paint2(0x1d6b2c, 0x8ee04e, LEAF).shaded(0.5).swaying(0.3, 0.6)
+    let crown = paint2(0x1d6b2c, 0x8ee04e, CROWN).shaded(0.5).swaying(0.3, 0.6)
     let ring = if lod == 0 { 7u32 } else { 6 }
     m.add(tree_puff(vec(0.0, 20.6, 0.0), vec(3.6, 2.2, 3.6), 101, pd), crown)
     for i in 0..ring {
@@ -122,7 +122,7 @@ priv fn tree_broadleaf(lod: u32) -> Model {
     m.add(tree_hose([(0.0, 0.0, 0.0, 0.5), (0.0, 2.0, 0.0, 0.4), (0.0, 3.8, 0.0, 0.32)], sides, st, vec(1.0, 0.0, 0.0)), wood)
     m.add(tree_hose([(0.0, 3.6, 0.0, 0.3), (-0.9, 5.2, 0.2, 0.24), (-1.6, 6.6, 0.3, 0.16)], sides, st, vec(0.0, 0.0, 1.0)), wood)
     m.add(tree_hose([(0.0, 3.6, 0.0, 0.3), (1.0, 5.0, -0.2, 0.24), (1.8, 6.3, -0.3, 0.16)], sides, st, vec(0.0, 0.0, 1.0)), wood)
-    let crown = paint2(0x1f7a2e, 0x9be05a, LEAF).shaded(0.5).swaying(0.3, 0.5)
+    let crown = paint2(0x1f7a2e, 0x9be05a, CROWN).shaded(0.5).swaying(0.3, 0.5)
     let lumps: [(f32, f32, f32, f32, f32)] = [(0.0, 7.6, 0.0, 2.6, 1.9), (-2.1, 6.8, 0.5, 2.0, 1.7), (2.2, 7.0, -0.3, 2.0, 1.7), (0.5, 6.4, 2.0, 1.9, 1.5), (-0.6, 8.5, -1.2, 1.8, 1.4)]
     let nl = if lod == 2 { 4 } else { lumps.len }
     for i in 0..nl {
@@ -304,7 +304,7 @@ priv fn tree_fig(lod: u32) -> Model {
         let (s3, c3) = std.f32.sin_cos(a + 2.1)
         m.add(tree_hose([(1.2 * c0, 0.0, 1.2 * s0, 0.3), (0.9 * c1, 3.5, 0.9 * s1, 0.26), (0.85 * c2, 7.0, 0.85 * s2, 0.24), (0.75 * c3, 10.0, 0.75 * s3, 0.22), (0.55 * c3, 12.0, 0.55 * s3, 0.2)], sides, steps, vec(1.0, 0.0, 0.0)), trunk)
     }
-    let crown = paint2(0x1f6e3a, 0x6cc24a, LEAF).shaded(0.5).swaying(0.3, 0.6)
+    let crown = paint2(0x1f6e3a, 0x6cc24a, CROWN).shaded(0.5).swaying(0.3, 0.6)
     let ring = if lod == 0 { 9u32 } else if lod == 1 { 7 } else { 3 }
     if lod < 2 { m.add(tree_puff(vec(0.0, 11.4, 0.0), vec(4.0, 2.2, 4.0), 701, pd), crown) }
     for i in 0..ring {
