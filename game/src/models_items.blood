@@ -155,7 +155,7 @@ priv fn item_monkey(lod: u32, arms_up: bool) -> Vec<Lump> {
 /// One of the three idols: 0 sun (flame rays, orange gem), 1 water (blue gem drop, wave base), 2 moon (crescent, violet gem).
 priv fn item_idol(lod: u32, which: u32) -> Model {
     let m = Model {}
-    let cells = if lod == 0 { 11u32 } else if lod == 1 { 6 } else { 3 }
+    let cells = if lod == 0 { 11u32 } else if lod == 1 { 6 } else { 4 }
     let ls = item_monkey(lod, which == 1)
     let gem: u32 = 0xff7a1a
     if which == 1 {
@@ -168,19 +168,24 @@ priv fn item_idol(lod: u32, which: u32) -> Model {
     }
     if which == 2 { gem = 0xb89cff }
     m.soft(ls, cells)
-    m.add(ball(vec(0.0, 0.3, 0.17), vec(0.085, 0.085, 0.085), 0), paint(gem, GEM))
+    if lod == 2 {
+        // far: the gem as a small three-sided diamond, 12 triangles instead of 20
+        m.put(turned([(0.0, -0.09), (0.09, 0.0), (0.0, 0.09)], 3), at(0.0, 0.3, 0.17), paint(gem, GEM))
+    } else {
+        m.add(ball(vec(0.0, 0.3, 0.17), vec(0.085, 0.085, 0.085), 0), paint(gem, GEM))
+    }
     if lod < 2 {
         m.add(ball(vec(-0.05, 0.5, 0.15), vec(0.035, 0.035, 0.03), 0), paint(0x1a0f08, GEM))
         m.add(ball(vec(0.05, 0.5, 0.15), vec(0.035, 0.035, 0.03), 0), paint(0x1a0f08, GEM))
     }
     if which == 0 {
-        let rays = if lod == 0 { 12u32 } else if lod == 1 { 8 } else { 4 }
+        let rays = if lod == 0 { 12u32 } else if lod == 1 { 8 } else { 5 }
         let rs = if lod == 2 { 3u64 } else { 4 }
         for i in 0..rays {
             let a = i.to_f32() * 6.2831853 / rays.to_f32()
             let (s, c) = std.f32.sin_cos(a)
             if lod == 2 {
-                m.add(leaf(vec(0.2 * c, 0.5 + 0.2 * s, -0.04), std.f32.PI * 0.5, a, 0.16, 0.08, 0.0, 1), paint(0xff8a1a, GLOW))
+                m.add(leaf(vec(0.2 * c, 0.5 + 0.2 * s, -0.04), std.f32.PI * 0.5, a, 0.16, 0.12, 0.0, 1), paint(0xff8a1a, GLOW))
             } else {
                 m.add(tube(vec(0.2 * c, 0.5 + 0.2 * s, -0.04), vec(0.36 * c, 0.5 + 0.36 * s, -0.04), 0.035, 0.0, rs), paint(0xff8a1a, GLOW))
             }
@@ -192,7 +197,7 @@ priv fn item_idol(lod: u32, which: u32) -> Model {
     }
     if which == 2 {
         if lod == 2 {
-            m.add(hose([(0.3488, 0.5091, -0.1, 0.02), (0.1534, 0.7456, -0.1, 0.04), (-0.1532, 0.7458, -0.1, 0.04), (-0.3495, 0.5062, -0.1, 0.02)], 4, 1),
+            m.add(hose([(0.3488, 0.5091, -0.1, 0.02), (0.0, 0.78, -0.1, 0.04), (-0.3495, 0.5062, -0.1, 0.02)], 3, 1),
                 paint2(0xd8d0b0, 0xfffbe6, GOLD))
         } else {
             m.add(hose([(0.3488, 0.5091, -0.1, 0.012), (0.2776, 0.6491, -0.1, 0.027), (0.1534, 0.7456, -0.1, 0.038),
@@ -640,8 +645,9 @@ priv fn item_butterfly(lod: u32) -> Model {
     let orange = paint2(0xff7a00, 0xffc233, LEAF)
     for s in [-1.0f32, 1.0] {
         let root = vec(0.01 * s, 0.02, 0.0)
-        m.add(leaf(root, s * (1.5707963 - 0.35), 0.25, 0.15, 0.13, 0.0, if lod == 2 { 2u64 } else { 3 }), blue)
-        m.add(leaf(root, s * (1.5707963 + 0.35), 0.2, 0.13, 0.11, 0.0, if lod == 2 { 2u64 } else { 3 }), orange)
+        // wings lifted up and out, so they read as a butterfly and not a flat plate
+        m.add(leaf(root, s * (1.5707963 - 0.35), 0.9, 0.15, 0.13, 0.0, if lod == 2 { 2u64 } else { 3 }), blue)
+        m.add(leaf(root, s * (1.5707963 + 0.35), 0.55, 0.13, 0.11, 0.0, if lod == 2 { 2u64 } else { 3 }), orange)
     }
     m.add(tube(vec(0.0, 0.02, -0.12), vec(0.0, 0.02, 0.12), 0.018, 0.016, if lod == 2 { 3u64 } else { item_sides(lod) }), paint(0x3a2a20, BARK))
     if lod < 2 {
