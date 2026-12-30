@@ -9,6 +9,10 @@ and 0.27 MB on the wire.
 
 ## Play
 
+In the browser: https://www.dionysus.dk/bevy/coconutking/
+
+From a copy of this repository:
+
     node tools/serve.mjs            # then open http://localhost:8123/
 
 | | Keyboard and mouse | Gamepad |

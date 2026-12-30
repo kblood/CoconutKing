@@ -1,4 +1,4 @@
-// Plays the page like a person: real clicks, keys and fingers. node tools/ui.mjs [--q=2] [--lang=da] [--out=shots/web]
+// Plays the page like a person: real clicks, keys and fingers. node tools/ui.mjs [--q=2] [--lang=da] [--out=shots/web] [--url=https://www.dionysus.dk/bevy/coconutking/]
 import { createRequire } from 'node:module'
 import { mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { serve } from './serve.mjs'
 const puppeteer = createRequire(process.env.CK_NODE || 'C:/Devstuff/GameDev/OpenCity/package.json')('puppeteer-core')
 const o = Object.fromEntries(process.argv.slice(2).filter(a => a.startsWith('--')).map(a => { const [k, v] = a.slice(2).split('='); return [k, v ?? '1'] })), out = join(fileURLToPath(new URL('..', import.meta.url)), o.out || 'shots/web'); mkdirSync(out, { recursive: true })
-const server = await serve(0), url = `http://127.0.0.1:${server.address().port}/?test&q=${o.q || 2}&lang=${o.lang || 'da'}`; let bad = 0, browser
+const server = await serve(0), url = `${o.url || `http://127.0.0.1:${server.address().port}/`}?test&q=${o.q || 2}&lang=${o.lang || 'da'}`; let bad = 0, browser
 const ok = (yes, what) => { if (!yes) bad++; console.log(yes ? 'ok  ' : 'FAIL', what) }, sleep = ms => new Promise(r => setTimeout(r, ms))
 async function open(extra, view) {
   const page = await browser.newPage(); page.setDefaultTimeout(240000); page.on('console', m => { if (['error', 'warn', 'warning'].includes(m.type())) { console.log('[' + m.type() + ']', m.text().slice(0, 500)); if (m.type() === 'error') bad++ } }); page.on('pageerror', e => { bad++; console.log('[page]', e.message.slice(0, 700)) })
