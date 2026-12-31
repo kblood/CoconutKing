@@ -55,7 +55,7 @@ priv fn game_start(mut g: Game, hs: [f32], st: [Inst], cs: [u32], ks: [f32]) {
     for i in 0..6u64 { g.plate_t[i] = 0.0 }
     for i in 0..3u64 { g.idols[i] = 0 }
     g.ball_state = 0
-    g.found = 0; g.shown = 0; g.fed = 0; g.fall_open = 0.0; g.gate = 0.0; g.bridge = 0.0; g.told = 0; g.king_t = 90.0
+    g.found = 0; g.shown = 0; g.fed = 0; g.fall_open = 0.0; g.fall_t = 0.0; g.gate = 0.0; g.bridge = 0.0; g.told = 0; g.king_t = 90.0
     g.prize = 0; g.prompt = 0; g.aim_on = 0; g.nev = 0; g.ndraw = 0
     apes_init(mut g, hs, st, cs, ks)
     vines_init(mut g)
@@ -73,6 +73,12 @@ priv fn game_start(mut g: Game, hs: [f32], st: [Inst], cs: [u32], ks: [f32]) {
     let h = g.hero
     let all = [1.0f32, h.safe.x, h.safe.y, h.safe.z, h.hearts.to_f32(), h.nuts.to_f32(), h.bananas.to_f32(), g.found.to_f32(), g.shown.to_f32(), (g.idols[0] + g.idols[1] * 4 + g.idols[2] * 16).to_f32(), g.fed.to_f32(), g.told.to_f32(), g.clock, if g.phase == 3 { 1.0 } else { 0.0 }, 0.0, 0.0]
     for i in 0..16u64 { out[i] = all[i] }
+}
+/// For the tests: where a monkey is, its mood and its goal. With `beg` it stands beside the hero and wants a banana.
+@export("ck_ape") pub fn ape_out(mut gs: [Game], i: u32, beg: u32, mut out: [f32]) {
+    if beg == 1 { gs[0].apes[i.to_u64()].mood = BEGS; gs[0].apes[i.to_u64()].t = 0.0; gs[0].apes[i.to_u64()].p = gs[0].hero.p.add(vec(0.6, 0.2, 0.0)) }
+    let a = gs[0].apes[i.to_u64()]
+    out[0] = a.p.x; out[1] = a.p.y; out[2] = a.p.z; out[3] = a.mood.to_f32(); out[4] = a.goal.to_f32()
 }
 @export("ck_load") pub fn game_load(mut gs: [Game], from: [f32]) { load_into(mut gs[0], from) }
 priv fn load_into(mut g: Game, s: [f32]) {

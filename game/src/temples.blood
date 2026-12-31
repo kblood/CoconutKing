@@ -50,6 +50,8 @@ pub fn feed_mouth(mut g: Game, t: u32) {
     let p = vec(x, target_height(t), z)
     sound(mut g, 17, p, 1.0)
     burst(mut g, 3, 12, p, 2.4, 2.4, 0.9, 0.34, 0x7fe8ff)
+    let full = (g.fed & 1) + ((g.fed >> 1) & 1) + (g.fed >> 2)
+    if full < 3 { toast(mut g, 2 + full, 4) }
     if g.fed == 7 { sound(mut g, 18, vec(FALL_X, POND_LEVEL + 3.0, FALL_Z), 1.0); g.shake = 0.35; toast(mut g, 6, 6) }
 }
 
@@ -57,10 +59,12 @@ pub fn temples_move(mut g: Game, hs: [f32]) {
     let dt = g.dt
     let h = g.hero.p
     // --- water ---
+    g.fall_t -= dt
     if g.fed == 7 && g.fall_open < 1.0 { g.fall_open = std.f32.min(1.0, g.fall_open + dt * 0.45) }
     if g.fall_open < 0.8 && std.f32.abs(h.x - FALL_X) < 3.6 && h.z < FALL_Z + 1.5 && h.z > FALL_Z - 1.8 && h.y < 9.0 {
         g.hero.p.z = std.f32.max(h.z, FALL_Z + 0.2)
         if g.hero.v.z < 3.0 { g.hero.v.z = 5.0; splash(mut g, vec(h.x, POND_LEVEL + 0.8, FALL_Z + 0.6), 0.8) }
+        if g.fall_t <= 0.0 && g.fed != 7 { g.fall_t = 9.0; say(mut g, 2, 13) }
     }
     if std.f32.abs(h.x - FALL_X) < 60.0 && std.f32.abs(h.z - FALL_Z) < 60.0 {
         // Spray at the foot of the waterfall.

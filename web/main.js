@@ -8,8 +8,8 @@ import { createHud } from './hud.js'
 
 const args = new URLSearchParams(location.search), test = args.has('test'), KEY = 'coconut-king', $ = id => document.getElementById(id)
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(KEY + k)) ?? d } catch { return d } }, write = (k, v) => { try { localStorage.setItem(KEY + k, JSON.stringify(v)) } catch {} }
-const SAY = [['king', ['hello', 'sun', 'water', 'moon', 'one', 'two', 'open', 'party', 'bring']], ['sign', ['beach', 'camp', 'sun', 'water', 'moon']], ['hero', { 10: 'boulder', 11: 'nococonut', 12: 'nobanana' }], null, ['monkey', ['dizzy', 'friend', 'here']]]
-const TOAST = { 1: 'got.banana', 2: 'got.heart', 6: 'got.fall', 7: 'got.all', 10: 'got.idol.0', 11: 'got.idol.1', 12: 'got.idol.2' }, ICON = ['treasure', 'idol', 'heart', 'banana', 'coconut', 'monkey', 'checkpoint'], PROMPT = ['', 'dig', 'open', 'feed', 'take', 'talk', 'grab', 'release', 'place']
+const SAY = [['king', ['hello', 'sun', 'water', 'moon', 'one', 'two', 'open', 'party', 'bring']], ['sign', ['beach', 'camp', 'sun', 'water', 'moon']], ['hero', { 10: 'boulder', 11: 'nococonut', 12: 'nobanana', 13: 'fall' }], null, ['monkey', ['dizzy', 'friend', 'here']]]
+const TOAST = { 1: 'got.banana', 2: 'got.heart', 3: 'got.mouth.1', 4: 'got.mouth.2', 6: 'got.fall', 7: 'got.all', 10: 'got.idol.0', 11: 'got.idol.1', 12: 'got.idol.2' }, ICON = ['treasure', 'idol', 'heart', 'banana', 'coconut', 'monkey', 'checkpoint'], PROMPT = ['', 'dig', 'open', 'feed', 'take', 'talk', 'grab', 'release', 'place']
 const TREASURES = [[-17, 146], [62.5, 85.5], [-121, 13], [-91, -45], [-62, -80], [-12, -104], [125, 24], [31, 34], [-38, 104], [58, -66], [-30, 34], [45.5, -92]], PLACES = { camp: [0, 122], gate: [0, -30], sun: [34, -62], water: [-72, -58], moon: [104, -30] }
 const FOV = 1.02
 

@@ -33,7 +33,7 @@ export function add(T, b, ok, put) {
   T.caught = () => { put(34, -104, undefined, all3); b.wait(1); b.go(34, -106.2, { near: .5 }); tap('use'); b.wait(12); ok(b.s.phase === 1 && b.s.ball === 3 && b.dist(34, -56) < 3, `caught by the boulder, back at ${b.at()} hearts ${b.s.hearts}`) }
   T.water = () => {
     put(-72, -50, 5, all3); b.wait(1); ok(b.s.act === 2, 'swims in the pond, y ' + b.s.hero[1].toFixed(2))
-    b.go(-72, -64, { near: .5, max: 6 }); ok(b.s.hero[2] > -62, 'the closed waterfall holds: ' + b.at())
+    for (let i = 0; i < 360; i++) b.step({ y: 1, look: -Math.atan2(Math.sin(Math.PI - b.s.camYaw), Math.cos(Math.PI - b.s.camYaw)) * .2 }); ok(b.s.hero[2] > -62, 'the closed waterfall holds: ' + b.at()); ok(b.log.some(l => l[1] === 'say' && l[2] === 2 && l[3] === 13), 'and the hero says what to do'); ok(b.log.filter(l => l[1] === 'say' && l[3] === 13).length === 1, 'once')
     const spots = [[-81.6, -58.4], [-62.2, -58.4], [-93, -56]]
     for (const [x, z] of spots) { put(x + (x < -90 ? 6 : 0), z + 11, undefined, { 5: 9, 4: 3 }); for (let i = 0; i < 8; i++) { const f = b.s.fed; b.face(x, z); tap('throw'); b.wait(1.1); if (b.s.fed !== f) break } console.log('  fed', b.s.fed, 'from', b.at()) }
     ok(b.s.fed === 7, 'three mouths fed: ' + b.s.fed); b.wait(3); ok(b.s.fallOpen === 1, 'waterfall open')

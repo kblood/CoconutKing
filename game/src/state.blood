@@ -71,6 +71,10 @@ pub struct Ape {
     pub flash: f32
     pub talk: f32
 }
+/// The way a monkey leads: cells of the ground grid, from the hero to the treasure.
+pub const ROUTE: u64 = 128
+@derive(Copy) @repr(C)
+pub struct Route { pub n: u32, pub k: u32, pub at: [u32; 128] }
 @derive(Copy) @repr(C)
 pub struct Nut { pub p: bloodshot.V3, pub v: bloodshot.V3, pub life: f32, pub from_ape: u32, pub spin: f32, pub live: u32 }
 /// Something to pick up: 0 nothing, else the kind of model.
@@ -127,6 +131,8 @@ pub struct Game {
     pub idols: [u32; 3]
     pub fed: u32
     pub fall_open: f32
+    /// Seconds until the hero speaks about the closed waterfall again.
+    pub fall_t: f32
     pub gate: f32
     pub bridge: f32
     pub told: u32
@@ -144,6 +150,7 @@ pub struct Game {
     pub ndraw: u32
     pub ev: [Event; 48]
     pub nev: u32
+    pub routes: [Route; 14]
 }
 
 /// Events for the page.

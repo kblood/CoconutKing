@@ -29,19 +29,6 @@ pub fn ape_hit(mut g: Game, i: u64, push: bloodshot.V3) {
     // A banana falls out of its fur.
     for q in 0..PICKS { if g.picks[q].kind == 0 { g.picks[q] = Pick { p: a.p.add(vec(-d.z * 1.4, 0.4, d.x * 1.4)), kind: BANANA_BUNCH, wait: 0.4, once: 1 }; break } }
 }
-/// The nearest treasure nobody has found or shown yet.
-priv fn next_goal(g: Game, p: bloodshot.V3) -> u32 {
-    let best: f32 = 1.0e9
-    let goal: u32 = 99
-    for i in 0..TREASURES {
-        if (g.found >> i) & 1 == 1 { continue }
-        let (x, z) = treasure_place(i)
-        if (x > 88.0) != (p.x > 88.0) { continue }
-        let d = dist2(x, z, p.x, p.z) + if (g.shown >> i) & 1 == 1 { 300.0f32 } else { 0.0 }
-        if d < best { best = d; goal = i }
-    }
-    goal
-}
 /// Feeding: called when the hero uses something next to a monkey that wants a banana. Returns whether it was fed.
 pub fn ape_feed(mut g: Game) -> bool {
     let i = ape_near(g)
@@ -49,14 +36,12 @@ pub fn ape_feed(mut g: Game) -> bool {
     if g.hero.bananas <= 0 { say(mut g, 2, 12); return true }
     g.hero.bananas -= 1
     let p = g.apes[i].p
-    let goal = next_goal(g, p)
     sound(mut g, 8, p, 1.0)
     burst(mut g, 3, 8, p.add(vec(0.0, 1.1, 0.0)), 1.6, 2.0, 0.7, 0.3, 0xff8fb0)
-    g.apes[i].goal = goal
-    g.apes[i].mood = if goal == 99 { DANCES } else { GUIDES }
+    g.apes[i].goal = SEEKS
+    g.apes[i].mood = GUIDES
     g.apes[i].t = 0.0
     g.apes[i].squash.v = 4.0
-    if goal != 99 { g.shown |= 1u32 << goal; say(mut g, 4, 1) }
     true
 }
 /// The monkey within reach that begs, or APES.
@@ -82,6 +67,11 @@ priv fn ape_move(mut g: Game, i: u64, hs: [f32], st: [Inst], cs: [u32], ks: [f32
     a.cool -= dt
     a.talk -= dt
     a.flash = std.f32.max(0.0, a.flash - dt * 3.0)
+    if a.mood == GUIDES && a.goal == SEEKS {
+        a.goal = route_find(mut g, i, hs, st, cs, ks)
+        // Nothing left that can be walked to: the banana comes back and it dances for free.
+        if a.goal == 99 { a.mood = DANCES; g.hero.bananas = g.hero.bananas + 1 } else { g.shown |= 1u32 << a.goal; say(mut g, 4, 1) }
+    }
     let wx: f32 = 0.0
     let wz: f32 = 0.0
     let face = a.yaw
@@ -117,10 +107,21 @@ priv fn ape_move(mut g: Game, i: u64, hs: [f32], st: [Inst], cs: [u32], ks: [f32
         let gd = std.f32.sqrt(gx * gx + gz * gz)
         if (g.found >> a.goal) & 1 == 1 { a.mood = DANCES; a.t = 0.0 }
         else if gd < 1.9 { a.mood = POINTS; a.t = 0.0; say(mut g, 4, 2); sound(mut g, 8, a.p, 0.9) }
-        else if far < 11.0 {
+        else if (far < 8.0 && std.f32.abs(hero.y - a.p.y) < 2.6) || dist2(hero.x, hero.z, tx, tz) < gd - 3.0 {
             let pace = if far < 4.0 { 6.6f32 } else { 5.4 }
-            wx = gx / gd * pace; wz = gz / gd * pace
-            face = std.f32.atan2(gx, gz)
+            // From point to point of its way, and the last bit straight to the treasure.
+            let ox = gx
+            let oz = gz
+            while g.routes[i].k < g.routes[i].n {
+                let c = g.routes[i].at[g.routes[i].k.to_u64()]
+                ox = (c % 385).to_f32() - HALF - a.p.x; oz = (c / 385).to_f32() - HALF - a.p.z
+                if ox * ox + oz * oz > 0.64 { break }
+                g.routes[i].k += 1
+                ox = gx; oz = gz
+            }
+            let od = std.f32.max(0.01, std.f32.sqrt(ox * ox + oz * oz))
+            wx = ox / od * pace; wz = oz / od * pace
+            face = std.f32.atan2(ox, oz)
         } else {
             // Waiting for the slow human.
             face = std.f32.atan2(dx, dz)
@@ -146,6 +147,13 @@ priv fn ape_move(mut g: Game, i: u64, hs: [f32], st: [Inst], cs: [u32], ks: [f32
         a.p.x += a.v.x * dt
         a.p.z += a.v.z * dt
         let c = touch(st, cs, ks, a.p, 0.25, 0.9, 0.7)
+        if c.hit && walks {
+            // Round what stands in the way, not against it.
+            let tx = a.p.z - c.p.z
+            let tz = c.p.x - a.p.x
+            let l = std.f32.sqrt(tx * tx + tz * tz)
+            if l > 0.0001 { let s = (if tx * wx + tz * wz < 0.0 { -4.0f32 } else { 4.0 }) * dt / l; c.p.x += tx * s; c.p.z += tz * s }
+        }
         a.p.x = c.p.x; a.p.z = c.p.z
         let ground = std.f32.max(height_at(hs, a.p.x, a.p.z), c.floor)
         ground = std.f32.max(ground, water_at(a.p.x, a.p.z) - 0.35)

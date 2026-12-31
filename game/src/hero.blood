@@ -97,9 +97,16 @@ pub fn hero_move(mut g: Game, in: Input, hs: [f32], st: [Inst], cs: [u32], ks: [
     if h.throw_t < 0.3 && g.aim_on != 0 { h.yaw += turn_to(h.yaw, std.f32.atan2(g.aim.x - h.p.x, g.aim.z - h.p.z)) * std.f32.min(1.0, dt * 18.0) }
     // Jump: a little late or a little early still counts.
     h.coyote = if h.on_ground != 0 { 0.12 } else { h.coyote - dt }
+    // Swimming against a low edge, one climbs out without being told to.
+    let heave: f32 = 7.4
+    if swims && wish > 0.3 {
+        let l = std.f32.max(0.01, std.f32.sqrt(wx * wx + wz * wz))
+        let rise = height_at(hs, h.p.x + wx / l * 0.75, h.p.z + wz / l * 0.75) - h.p.y
+        if rise > 0.7 && rise < 2.1 { h.jump_wish = 0.1; if !in.jump { heave = std.f32.max(heave, std.f32.sqrt(3.8 * GRAVITY * (rise + 0.4))) } }
+    }
     if h.jump_wish > 0.0 && (h.coyote > 0.0 || swims) && !busy {
         h.jump_wish = 0.0; h.coyote = 0.0; h.on_ground = 0
-        h.v.y = if swims { 7.4 } else { 8.9 }
+        h.v.y = if swims { heave } else { 8.9 }
         h.squash.x = 0.0; h.squash.to = 0.0; h.squash.v = 3.4
         h.hat.v -= 3.0
         sound(mut g, if swims { 21 } else { 2 }, h.p, 0.7)
@@ -230,7 +237,7 @@ priv fn hero_swing(mut g: Game, wx: f32, wz: f32) {
 pub fn inside_ruin(p: bloodshot.V3) -> bool {
     (std.f32.abs(p.x - SUN_X) < 9.0 && p.z < SUN_DOOR_Z + 3.0 && p.z > -118.0) || (std.f32.abs(p.x) < 9.0 && p.z < GATE_Z + 4.0 && p.z > -62.0) || (std.f32.abs(p.x - FALL_X) < 6.5 && p.z < FALL_Z && p.z > -80.0)
 }
-priv fn near_trap(p: bloodshot.V3) -> bool {
+pub fn near_trap(p: bloodshot.V3) -> bool {
     (std.f32.abs(p.x - SUN_X) < 5.0 && p.z < -64.0 && p.z > -98.0) || (p.x > RAVINE_X0 + 0.5 && p.x < RAVINE_X1 - 0.5 && std.f32.abs(p.z - RAVINE_Z) < 40.0)
 }
 

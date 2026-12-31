@@ -1,0 +1,144 @@
+/// The way to the nearest treasure on foot, so that a monkey never leads where the hero cannot follow.
+namespace game
+
+/// The goal of a monkey that has just been fed and has not looked for a way yet.
+pub const SEEKS: u32 = 98
+const SIDE: u32 = 385
+const FAR: u32 = 1000000
+
+/// Whether somebody on foot can stand in this cell right now.
+priv fn open_cell(g: Game, c: u32, hs: [f32], st: [Inst], cs: [u32], ks: [f32]) -> bool {
+    let i = c % SIDE
+    let j = c / SIDE
+    if i < 3 || j < 3 || i > SIDE - 4 || j > SIDE - 4 { return false }
+    let h = hs[c.to_u64()]
+    if h < -0.6 { return false }
+    let p = vec(i.to_f32() - HALF, h, j.to_f32() - HALF)
+    if g.fall_open < 0.8 && std.f32.abs(p.x - FALL_X) < 4.6 && p.z < FALL_Z + 2.0 && p.z > FALL_Z - 3.0 { return false }
+    if g.gate < 0.7 && std.f32.abs(p.z - GATE_Z) < 4.0 && std.f32.abs(p.x) < 7.6 { return false }
+    if near_trap(p) { return false }
+    // A little off the grid: a thing does not push what stands exactly in its middle.
+    !touch(st, cs, ks, p.add(vec(0.02, 0.0, 0.01)), 0.55, 1.5, 0.5).hit
+}
+/// Floods the ground from the hero, picks the nearest treasure (one nobody has shown yet, if there is one), and keeps the way in `g.routes[ape]`.
+/// Returns the treasure, or 99.
+pub fn route_find(mut g: Game, ape: u64, hs: [f32], st: [Inst], cs: [u32], ks: [f32]) -> u32 {
+    let cells = SIDE.to_u64() * SIDE.to_u64()
+    let dist = Vec.filled<u32>(cells, FAR)
+    // 0 not looked at, 1 open, 2 closed.
+    let state = Vec.filled<u8>(cells, 0)
+    let queue = Vec.with_capacity<u32>(cells)
+    let start = (g.hero.p.z + HALF + 0.5).to_u32() * SIDE + (g.hero.p.x + HALF + 0.5).to_u32()
+    dist[start.to_u64()] = 0
+    queue.push(start)
+    let head: u64 = 0
+    // Once a treasure is reached, ground much farther away is not looked at any more.
+    let limit = FAR
+    while head < queue.len() {
+        let c = queue[head]
+        head += 1
+        let d = dist[c.to_u64()]
+        if head % 1024 == 0 { limit = std.num.min(limit, near_enough(g, dist)) }
+        if d > limit { continue }
+        let h = hs[c.to_u64()]
+        for k in 0..8u32 {
+            let q = beside(c, k)
+            let up = hs[q.to_u64()] - h
+            let cost = d + effort(k, up)
+            if cost >= dist[q.to_u64()] { continue }
+            let most = if k < 4 { 0.95f32 } else { 1.3 }
+            if up > most || up < -most * 1.4 { continue }
+            if state[q.to_u64()] == 0 { state[q.to_u64()] = if open_cell(g, q, hs, st, cs, ks) { 1 } else { 2 } }
+            if state[q.to_u64()] == 2 { continue }
+            dist[q.to_u64()] = cost
+            queue.push(q)
+        }
+    }
+    let best = FAR
+    let goal: u32 = 99
+    let last = start
+    for i in 0..TREASURES {
+        if (g.found >> i) & 1 == 1 { continue }
+        let (x, z) = treasure_place(i)
+        let m = (z + HALF + 0.5).to_u32() * SIDE + (x + HALF + 0.5).to_u32()
+        // A chest fills its own cell: standing beside it is good enough.
+        let near = m
+        for k in 0..8u32 { let q = beside(m, k); if dist[q.to_u64()] < dist[near.to_u64()] { near = q } }
+        let d = dist[near.to_u64()]
+        if d == FAR { continue }
+        d += if (g.shown >> i) & 1 == 1 { 20000u32 } else { 0 }
+        if d < best { best = d; goal = i; last = near }
+    }
+    g.routes[ape].n = 0
+    g.routes[ape].k = 0
+    if goal == 99 { return 99 }
+    // Back from the treasure to the hero, always to the neighbour that is closer.
+    let way = Vec.with_capacity<u32>(1024)
+    let c = last
+    while c != start {
+        way.push(c)
+        let next = c
+        for k in 0..8u32 {
+            let q = beside(c, k)
+            if dist[q.to_u64()] != FAR && dist[q.to_u64()] + effort(k, hs[c.to_u64()] - hs[q.to_u64()]) == dist[c.to_u64()] { next = q; break }
+        }
+        if next == c { break }
+        c = next
+    }
+    // Only the corners are kept: from each one as far as a straight line stays on open ground.
+    let k: u64 = 0
+    let from = start
+    let at = way.len()
+    while at > 0 && k < ROUTE {
+        let next = at - 1
+        let tries: u64 = 1
+        while tries < 12 && next > 0 && clear_line(from, way[next - 1], hs, state) { next -= 1; tries += 1 }
+        from = way[next]
+        g.routes[ape].at[k] = from
+        k += 1
+        at = next
+    }
+    g.routes[ape].n = k.to_u32()
+    goal
+}
+/// Whether one can walk straight from cell to cell.
+priv fn clear_line(a: u32, b: u32, hs: [f32], state: Vec<u8>) -> bool {
+    let ax = (a % SIDE).to_f32()
+    let az = (a / SIDE).to_f32()
+    let dx = (b % SIDE).to_f32() - ax
+    let dz = (b / SIDE).to_f32() - az
+    let n = (std.f32.max(std.f32.abs(dx), std.f32.abs(dz)) * 2.0).to_u32()
+    let last = hs[a.to_u64()]
+    for i in 1..n + 1 {
+        let f = i.to_f32() / n.to_f32()
+        let c = ((az + dz * f + 0.5).to_u32() * SIDE + (ax + dx * f + 0.5).to_u32()).to_u64()
+        if state[c] != 1 || std.f32.abs(hs[c] - last) > 1.0 { return false }
+        last = hs[c]
+    }
+    true
+}
+priv fn near_enough(g: Game, dist: Vec<u32>) -> u32 {
+    let best = FAR
+    for i in 0..TREASURES {
+        if ((g.found | g.shown) >> i) & 1 == 1 { continue }
+        let (x, z) = treasure_place(i)
+        let m = (z + HALF + 0.5).to_u32() * SIDE + (x + HALF + 0.5).to_u32()
+        for k in 0..8u32 { let d = dist[beside(m, k).to_u64()]; if d < FAR && d + 60 < best { best = d + 60 } }
+    }
+    best
+}
+/// What one step costs: a gentle way round is better than a steep short cut.
+priv fn effort(k: u32, up: f32) -> u32 {
+    let steep = std.f32.max(0.0, std.f32.abs(up) - 0.35)
+    (if k < 4 { 10u32 } else { 14 }) + (steep * steep * 160.0).to_u32()
+}
+priv fn beside(c: u32, k: u32) -> u32 {
+    if k == 0 { return c + 1 }
+    if k == 1 { return c - 1 }
+    if k == 2 { return c + SIDE }
+    if k == 3 { return c - SIDE }
+    if k == 4 { return c + SIDE + 1 }
+    if k == 5 { return c + SIDE - 1 }
+    if k == 6 { return c - SIDE + 1 }
+    c - SIDE - 1
+}
