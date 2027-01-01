@@ -241,7 +241,7 @@ export function createHud(root, options = {}) {
   const on = typeof options.on === 'function' ? options.on : () => {}
   const touch = !!options.touch
   let lang = options.lang === 'en' ? 'en' : 'da'
-  const cfg = Object.assign({ quality: 0, volume: 0.8, music: true, invertY: false, sensitivity: 1 }, options.settings)
+  const cfg = Object.assign({ quality: 0, volume: 0.8, music: 0.7, effects: 0.7, steps: false, crickets: false, invertY: false, sensitivity: 1 }, options.settings)
 
   // Memo of last values written. A write happens only when a value differs from the last one.
   const memo = Object.create(null)
@@ -549,21 +549,26 @@ export function createHud(root, options = {}) {
   })
   const qSeg = make('div', 'ck-seg')
   qBtns.forEach((b) => qSeg.appendChild(b))
-  const vol = bind(make('input', 'ck-range'), 'volume', 'label')
-  vol.setAttribute('type', 'range')
-  vol.setAttribute('min', '0')
-  vol.setAttribute('max', '100')
-  vol.setAttribute('step', '1')
-  vol.addEventListener('input', () => {
-    cfg.volume = Number(vol.value) / 100
-    on('volume', cfg.volume)
+  const loudness = ['volume', 'music', 'effects'].map((key) => {
+    const r = bind(make('input', 'ck-range'), key, 'label')
+    r.setAttribute('type', 'range')
+    r.setAttribute('min', '0')
+    r.setAttribute('max', '100')
+    r.setAttribute('step', '1')
+    r.addEventListener('input', () => {
+      cfg[key] = Number(r.value) / 100
+      on(key, cfg[key])
+    })
+    return [key, r]
   })
-  const musicSw = make('button', 'ck-switch', '<i></i>')
-  bind(musicSw, 'music', 'label')
-  musicSw.addEventListener('click', () => {
-    cfg.music = !cfg.music
-    syncSettings()
-    on('music', cfg.music)
+  const switches = ['steps', 'crickets', 'invertY'].map((key) => {
+    const b = bind(make('button', 'ck-switch', '<i></i>'), key, 'label')
+    b.addEventListener('click', () => {
+      cfg[key] = !cfg[key]
+      syncSettings()
+      on(key, cfg[key])
+    })
+    return [key, b]
   })
   const langDa = make('button', 'ck-btn', 'Dansk')
   const langEn = make('button', 'ck-btn', 'English')
@@ -572,13 +577,6 @@ export function createHud(root, options = {}) {
   langSeg.appendChild(langEn)
   langDa.addEventListener('click', () => chooseLang('da'))
   langEn.addEventListener('click', () => chooseLang('en'))
-  const invSw = make('button', 'ck-switch', '<i></i>')
-  bind(invSw, 'invertY', 'label')
-  invSw.addEventListener('click', () => {
-    cfg.invertY = !cfg.invertY
-    syncSettings()
-    on('invertY', cfg.invertY)
-  })
   const sens = bind(make('input', 'ck-range'), 'sensitivity', 'label')
   sens.setAttribute('type', 'range')
   sens.setAttribute('min', '0.2')
@@ -589,10 +587,10 @@ export function createHud(root, options = {}) {
     on('sensitivity', cfg.sensitivity)
   })
   settingsBody.appendChild(row('quality', qSeg))
-  settingsBody.appendChild(row('volume', vol))
-  settingsBody.appendChild(row('music', musicSw))
+  for (const [key, r] of loudness) settingsBody.appendChild(row(key, r))
+  for (const [key, b] of switches.slice(0, 2)) settingsBody.appendChild(row(key, b))
   settingsBody.appendChild(row('language', langSeg))
-  settingsBody.appendChild(row('invertY', invSw))
+  settingsBody.appendChild(row('invertY', switches[2][1]))
   settingsBody.appendChild(row('sensitivity', sens))
 
   const controlsBody = make('div')
@@ -602,11 +600,10 @@ export function createHud(root, options = {}) {
 
   function syncSettings() {
     qBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(i === cfg.quality)))
-    musicSw.setAttribute('aria-pressed', String(!!cfg.music))
-    invSw.setAttribute('aria-pressed', String(!!cfg.invertY))
+    for (const [key, b] of switches) b.setAttribute('aria-pressed', String(!!cfg[key]))
     langDa.setAttribute('aria-pressed', String(lang === 'da'))
     langEn.setAttribute('aria-pressed', String(lang === 'en'))
-    vol.value = String(Math.round(cfg.volume * 100))
+    for (const [key, r] of loudness) r.value = String(Math.round(cfg[key] * 100))
     sens.value = String(cfg.sensitivity)
   }
 
@@ -620,7 +617,9 @@ export function createHud(root, options = {}) {
     modalOpen = true
     vis('modal', modal, true)
     titleLayer.inert = pauseLayer.inert = true
-    focusEl(mBack)
+    // The button is at the bottom; on a small screen the list must still open at the top.
+    mBack.focus({ preventScroll: true })
+    mPanel.scrollTop = 0
   }
   function closeModal() {
     if (!modalOpen) return

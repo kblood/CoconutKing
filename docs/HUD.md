@@ -10,7 +10,7 @@ import { createHud } from './hud.js'
 const hud = createHud(rootElement, { lang: 'da', touch: false, on })   // on(name, value) reports what the player chose
 ```
 `on` is called with: `('start')`, `('continue')`, `('restart')`, `('resume')`, `('pause')`, `('quality', 0..3)` (0 high, 3 minimal), `('volume', 0..1)`,
-`('music', bool)`, `('lang', 'da'|'en')`, `('invertY', bool)`, `('sensitivity', 0.2..3)`, `('map')`.
+`('music', 0..1)`, `('effects', 0..1)`, `('steps', bool)`, `('crickets', bool)`, `('lang', 'da'|'en')`, `('invertY', bool)`, `('sensitivity', 0.2..3)`, `('map')`.
 
 Methods:
 - `hud.loading(fraction, key)` a loading screen with a coconut that fills up; `key` is a string key.
@@ -32,7 +32,7 @@ Keys and buttons must work with keyboard focus. Respect `prefers-reduced-motion`
 
 `web/strings.js` exports `strings = { da: { key: text }, en: { ... } }` and `t(lang, key)` (falls back to English, then to the key). Danish is written by hand,
 natural and playful with æ, ø, å; English likewise. Both languages have every key.
-Keys: `title`, `subtitle`, `start`, `continue`, `restart`, `resume`, `settings`, `controls`, `quality`, `quality.0..3`, `volume`, `music`, `language`, `invertY`,
+Keys: `title`, `subtitle`, `start`, `continue`, `restart`, `resume`, `settings`, `controls`, `quality`, `quality.0..3`, `volume`, `music`, `effects`, `steps`, `crickets`, `language`, `invertY`,
 `sensitivity`, `map`, `back`, `fps`, `load.shapes`, `load.island`, `load.sound`, `load.ready`; `control.move`, `.look`, `.jump`, `.throw`, `.use`, `.map`, `.pause`
 (WASD, mouse, Space, left mouse button, E, M, Esc; also gamepad);
 `prompt.dig`, `prompt.open`, `prompt.feed`, `prompt.take`, `prompt.talk`, `prompt.grab` (grab the liana), `prompt.release` (let go), `prompt.place` (place the idol);

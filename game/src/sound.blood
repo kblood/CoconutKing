@@ -38,6 +38,7 @@ pub fn sound_build(id: u32) -> Vec<f32> {
         28 => snd_bird(),
         29 => snd_parrot(),
         40 => snd_amb_jungle(),
+        45 => snd_amb_crickets(),
         41 => snd_mus_calm(),
         42 => snd_mus_danger(),
         43 => snd_mus_temple(),
@@ -1038,24 +1039,34 @@ priv fn snd_parrot() -> Vec<f32> {
 
 // ---------------------------------------------------------------- ambience and music loops (40..44)
 
-/// 40 jungle ambience, 16 s: crickets as a gated 4.5 kHz tone, distant bird calls, soft wind. Peak 0.35.
+/// 40 jungle ambience, 16 s: distant bird calls and soft wind. The crickets are 45, so they can be turned off.
 priv fn snd_amb_jungle() -> Vec<f32> {
     let n = snd_n(16.0)
     let noise = snd_noise_buf(n)
     let wind = snd_lp_loop(noise, 0.02)
     let out = snd_zeros(n)
     for i in 0..n {
-        let pulse = 0.5 + 0.5 * snd_sin(snd_lph(i, 128, n))
-        let insect = snd_sin(snd_lph(i, 72000, n)) * pulse * 0.12
         let swell = 0.6 + 0.4 * snd_sin(snd_lph(i, 1, n))
-        out[i] = insect + wind[i] * 0.6 * swell
+        out[i] = wind[i] * 0.6 * swell
     }
     snd_add(mut out, snd_warble(2000.0, 2600.0, 0.12, 0.25), snd_n(3.2), 1.0, true)
     snd_add(mut out, snd_warble(2600.0, 2200.0, 0.10, 0.25), snd_n(3.38), 1.0, true)
     snd_add(mut out, snd_warble(2800.0, 3300.0, 0.14, 0.2), snd_n(7.9), 1.0, true)
     snd_add(mut out, snd_warble(3300.0, 2700.0, 0.12, 0.2), snd_n(8.1), 1.0, true)
     snd_add(mut out, snd_warble(1800.0, 2400.0, 0.2, 0.2), snd_n(12.4), 1.0, true)
-    snd_finish(mut out, 0.35, 0, 0)
+    snd_finish(mut out, 0.263, 0, 0)
+    out
+}
+
+/// 45 crickets, 1 s: a 4.5 kHz tone that pulses 8 times a second. Plays on top of 40.
+priv fn snd_amb_crickets() -> Vec<f32> {
+    let n = snd_n(1.0)
+    let out = snd_zeros(n)
+    for i in 0..n {
+        let pulse = 0.5 + 0.5 * snd_sin(snd_lph(i, 8, n))
+        out[i] = snd_sin(snd_lph(i, 4500, n)) * pulse
+    }
+    snd_finish(mut out, 0.0874, 0, 0)
     out
 }
 

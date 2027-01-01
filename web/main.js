@@ -17,7 +17,8 @@ boot().catch(err => { console.error(err); const da = !/^en/.test(navigator.langu
 
 async function boot() {
   const canvas = $('view'), touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches
-  const set = Object.assign({ quality: -1, volume: .8, music: true, invertY: false, sensitivity: 1, lang: /^(da|nb|nn|no|sv)/.test(navigator.language) ? 'da' : 'en' }, read('.settings', {})); if (args.has('lang')) set.lang = args.get('lang')
+  const set = Object.assign({ quality: -1, volume: .8, music: .7, effects: .7, steps: false, crickets: false, invertY: false, sensitivity: 1, lang: /^(da|nb|nn|no|sv)/.test(navigator.language) ? 'da' : 'en' }, read('.settings', {})); if (args.has('lang')) set.lang = args.get('lang')
+  if (typeof set.music === 'boolean') set.music = set.music ? .7 : 0 // it was a switch once
   const gfx = new Renderer(canvas), auto = !args.has('q'); let tier = args.has('q') ? +args.get('q') : set.quality >= 0 ? set.quality : guess(gfx.gl, touch), chosen = args.has('q') || set.quality >= 0
   let mode = 'load', hud, input, audio, core, s = null, saved = read('.save', null), last = 0, dirty = true, map = null, hurt = 0, terrain, ended = false
   hud = createHud($('hud'), { lang: set.lang, touch, settings: { ...set, quality: tier }, on })
@@ -28,7 +29,7 @@ async function boot() {
   const jobs = []; for (let k = 1; k < KINDS; k++) for (let l = 0; l < 3; l++) jobs.push([k, l]); let done = 0; const total = jobs.length + 26, step = n => { done += n; hud.loading(done / total, done < total * .75 ? 'load.shapes' : 'load.island') }
   const island = crew.do('terrain').then(t => { step(20); return t }), tierReady = gfx.setTier(tier), models = await Promise.all(jobs.map(([k, l]) => crew.do('model', k, l).then(m => { step(1); return m })))
   terrain = await island; core.prepare(terrain); gfx.setModels(models, (k, r, lo, hi) => core.bounds(k, r, lo, hi)); gfx.setTerrain(terrain); await tierReady; core.init(); step(6); hud.loading(1, 'load.ready')
-  audio = createAudio(crew); audio.volume = set.volume; audio.music = set.music; const sounds = args.has('nosound') ? Promise.resolve() : audio.prepare(); sounds.then(() => crew.leave())
+  audio = createAudio(crew); audio.volume = set.volume; audio.music = set.music; audio.effects = set.effects; audio.crickets = set.crickets; const sounds = args.has('nosound') ? Promise.resolve() : audio.prepare(); sounds.then(() => crew.leave())
   input = createInput(canvas, { onAny: () => { if (!args.has('nosound')) audio.wake() }, onPause: only => { if (mode === 'play') pause(true); else if (mode === 'map') chart(false); else if (mode === 'pause' && !only) pause(false) }, onMap: () => { if (mode === 'play') chart(true); else if (mode === 'map') chart(false) } })
   input.sensitivity = set.sensitivity; input.invert = set.invertY
   mode = 'title'; hud.showTitle({ hasSave: !!saved }); document.documentElement.dataset.ready = '1'
@@ -37,8 +38,14 @@ async function boot() {
     if (audio && !args.has('nosound')) audio.wake()
     if (['start', 'continue', 'restart', 'resume'].includes(name)) audio?.play(25, .5)
     if (name === 'start') play(null); else if (name === 'continue') play(saved); else if (name === 'restart') { saved = null; write('.save', null); hud.pause(false); audio.sleep(false); restart() } else if (name === 'resume') { if (ended) { ended = false; mode = 'play'; input.start(); input.lock() } else pause(false) } else if (name === 'pause') pause(mode === 'play'); else if (name === 'map') chart(mode !== 'map')
-    else if (name === 'quality') { tier = v; chosen = true; set.quality = v; gfx.scale = 1; gfx.setTier(v).then(() => { dirty = true }) } else if (name === 'volume') { set.volume = v; audio.volume = v } else if (name === 'music') { set.music = v; audio.music = v } else if (name === 'lang') set.lang = v; else if (name === 'invertY') { set.invertY = v; input.invert = v } else if (name === 'sensitivity') { set.sensitivity = v; input.sensitivity = v }
-    if (['quality', 'volume', 'music', 'lang', 'invertY', 'sensitivity'].includes(name)) write('.settings', set)
+    else if (name === 'quality') { tier = v; chosen = true; set.quality = v; gfx.scale = 1; gfx.setTier(v).then(() => { dirty = true }) } else if (['volume', 'music', 'effects', 'crickets'].includes(name)) { set[name] = v; if (audio) audio[name] = v; taste(name === 'music' || name === 'crickets' ? null : 9) } else if (name === 'steps') { set.steps = v; taste(v ? 0 : null) } else if (name === 'lang') set.lang = v; else if (name === 'invertY') { set.invertY = v; input.invert = v } else if (name === 'sensitivity') { set.sensitivity = v; input.sensitivity = v }
+    if (['quality', 'volume', 'music', 'effects', 'steps', 'crickets', 'lang', 'invertY', 'sensitivity'].includes(name)) write('.settings', set)
+  }
+  // The pause is silent, so a change of sound is let through for a moment: you hear what you choose.
+  let tasted = 0, hush = 0
+  async function taste(id) {
+    if (!audio || args.has('nosound')) return; clearTimeout(hush); hush = setTimeout(() => { if (mode === 'pause') audio.sleep(true) }, 2500)
+    await audio.sleep(false); if (s) audio.frame(s); if (id !== null && performance.now() - tasted > 250) { tasted = performance.now(); audio.play(id, id ? .6 : .32) }
   }
   async function play(from) {
     if (mode !== 'title') return; mode = 'wipe'; input.lock(); await hud.wipe(true, 420); core.init(); if (from) core.load(from); core.begin(); hud.hideTitle(); if (touch) hud.touchControls(h => input.touch(h)); mode = 'play'; input.start(); await hud.wipe(false, 520)
@@ -52,7 +59,7 @@ async function boot() {
   }
   const idol = i => s.idols >> i * 2 & 3
   function news(e) {
-    if (e.id === 1) audio.play(e.a, e.v, e, s); else if (e.id === 2) { const w = SAY[e.a]; if (w?.[1][e.b]) hud.say('who.' + w[0], `${w[0]}.${w[1][e.b]}`, e.v) } else if (e.id === 3) hud.toast(TOAST[e.a] || 'got.checkpoint', ICON[e.b]); else if (e.id === 4) hud.found(e.a); else if (e.id === 5) { hurt = 1; hud.hurt(); shake(.7, 180) }
+    if (e.id === 1) { if (!e.b || set.steps) audio.play(e.a, e.v, e, s) } else if (e.id === 2) { const w = SAY[e.a]; if (w?.[1][e.b]) hud.say('who.' + w[0], `${w[0]}.${w[1][e.b]}`, e.v) } else if (e.id === 3) hud.toast(TOAST[e.a] || 'got.checkpoint', ICON[e.b]); else if (e.id === 4) hud.found(e.a); else if (e.id === 5) { hurt = 1; hud.hurt(); shake(.7, 180) }
     else if (e.id === 6) hud.wipe(!!e.a, e.v * 1000); else if (e.id === 7) { ended = true; mode = 'end'; input.stop(); input.unlock(); hud.ending({ minutes: Math.max(1, Math.round(e.v / 60)), treasures: bits(s.found), treasuresTotal: 12 }) } else if (e.id === 8) { saved = core.save(); write('.save', saved) }
   }
   const shake = (strong, ms) => { try { input.pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: strong * .6 }); if (touch) navigator.vibrate?.(ms / 3) } catch {} }

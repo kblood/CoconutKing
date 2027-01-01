@@ -160,7 +160,8 @@ pub fn hero_move(mut g: Game, in: Input, hs: [f32], st: [Inst], cs: [u32], ks: [
     h.stride += moved * 1.02
     if h.on_ground != 0 && !swims && (before * 0.31831).to_u32() != (h.stride * 0.31831).to_u32() {
         let rocky = h.ground > height_at(hs, h.p.x, h.p.z) + 0.2 || inside_ruin(h.p)
-        sound(mut g, if wades { 21 } else if rocky { 1 } else { 0 }, h.p, 0.32)
+        // The 1 marks a footstep, which the player can turn off.
+        emit(mut g, EV_SOUND, if wades { 21 } else if rocky { 1 } else { 0 }, 1, 0.32, h.p)
         if wades { burst(mut g, 2, 5, vec(h.p.x, sea, h.p.z), 1.6, 2.0, 0.5, 0.12, 0xe8fbff) } else if h.speed > 4.0 { burst(mut g, 0, 2, h.p, 0.5, 0.5, 0.5, 0.3, 0xd9c49a) }
     }
     if swims && (g.time * 2.0).to_u32() != (std.f32.max(0.0, g.time - dt) * 2.0).to_u32() { part(mut g, 6, vec(h.p.x, sea + 0.04, h.p.z), vec(0.0, 0.0, 0.0), 1.2, 1.5, 0xe8fbff) }
