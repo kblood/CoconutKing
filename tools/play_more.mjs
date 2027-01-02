@@ -59,4 +59,18 @@ export function add(T, b, ok, put) {
     b.go(0, -23.5, { near: .6 }); b.wait(.2); ok(b.s.prompt === 8, 'prompt place ' + b.s.prompt); tap('use'); b.wait(6); ok(b.s.gate === 1, 'gate open ' + b.s.gate)
     ok(b.go(0, -49, { near: 1, max: 12 }), 'through the mouth: ' + b.at()); b.wait(.5); ok(b.s.phase === 3, 'party'); b.wait(10); ok(b.log.some(l => l[1] === 'end'), 'the end card')
   }
+  // A coconut thrown at a banana tree's trunk knocks its bunch down; the bunch can be picked up, and the tree grows a new one after 90 s.
+  T.tree = () => {
+    const out = b.core.alloc(40), tree = k => { b.core.e.ck_tree(b.core.g, 1, k, out, 10); b.core.look(); return b.core.f32.slice(out >> 2, (out >> 2) + 10) }
+    const t0 = tree(0); ok(t0[3] === 1 && t0[5] > 0, `banana tree 0 of ${t0[5]} has its bunch at ${t0[0].toFixed(1)},${t0[2].toFixed(1)}`)
+    put(t0[0] - 5, t0[2] + 1, t0[1] + 2, all3); b.wait(.5)
+    b.core.run(() => b.core.e.ck_throw(b.core.g, 1, t0[0] - 4, t0[1] + 2.4, t0[2], 14, 0, 0)); b.wait(1.5)
+    const t1 = tree(0), bananas = b.s.bananas
+    ok(t1[3] === 0 && t1[6] === 1, `thrown coconut knocked the bunch down, bunch hangs ${t1[3]}, lying bunches ${t1[6]}`)
+    ok(Math.hypot(t1[7] - t0[0], t1[9] - t0[2]) < 2.5, `the bunch lies at the foot: ${t1[7].toFixed(1)},${t1[9].toFixed(1)}`)
+    ok(b.go(t1[7], t1[9], { near: .6, max: 20 }) && b.s.bananas === bananas + 1, `walked to it and picked it up: bananas ${b.s.bananas}`)
+    const until = tree(0)[4]; b.wait(Math.max(0, until - b.s.time - 2))
+    ok(tree(0)[3] === 0, `still bare 2 s before the 90 s are up, at ${b.s.time.toFixed(1)} of ${until.toFixed(1)}`)
+    b.wait(4); ok(tree(0)[3] === 1, `grew a new bunch after 90 s, at ${b.s.time.toFixed(1)}`)
+  }
 }
