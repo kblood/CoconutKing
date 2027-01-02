@@ -138,7 +138,7 @@ priv fn tree_broadleaf(lod: u32) -> Model {
     m
 }
 
-/// A banana plant, 4.5 m: a soft green stem, huge arching leaves, one hanging bunch with a red bud.
+/// A banana plant, 4.5 m: a soft green stem, huge arching leaves. Its bunch is drawn on its own (see `tree_bunch` in draw.blood), so it can fall.
 priv fn tree_banana(lod: u32) -> Model {
     let m = Model {}
     let sides = if lod == 0 { 7u64 } else if lod == 1 { 5 } else { 4 }
@@ -149,15 +149,6 @@ priv fn tree_banana(lod: u32) -> Model {
         let yaw = i.to_f32() * (std.f32.TAU / nl.to_f32()) + 0.2
         m.add(leaf(vec(0.2, 4.0, 0.05), yaw, 0.35, 2.6, 1.25, 2.4, segs), paint2(0x2e9a36, 0x9ee05a, LEAF).swaying(0.3, 0.5).shaded(0.6))
     }
-    // The bunch hangs from the crown on a short stalk.
-    m.add(tree_hose([(0.25, 3.9, 0.1, 0.06), (0.4, 3.3, 0.3, 0.06), (0.45, 2.95, 0.42, 0.06)], 4u64, 1, vec(1.0, 0.0, 0.0)), paint(0x6a8a2a, BARK))
-    let nf = if lod == 2 { 3u32 } else { 6 }
-    for i in 0..nf {
-        let a = i.to_f32() * (std.f32.TAU / nf.to_f32())
-        let (s, c) = std.f32.sin_cos(a)
-        m.add(tree_hose([(0.45 + 0.05 * c, 2.92, 0.42 + 0.05 * s, 0.07), (0.45 + 0.17 * c, 2.6, 0.42 + 0.17 * s, 0.09), (0.45 + 0.24 * c, 2.42, 0.42 + 0.24 * s, 0.06)], 4u64, 1, vec(-s, 0.0, c)), paint2(0x9ccd2e, 0xf2e04a, PLAIN).shaded(0.6))
-    }
-    if lod < 2 { m.add(ball(vec(0.45, 2.3, 0.42), vec(0.1, 0.13, 0.1), 1), paint(0xb8222e, PLAIN)) }
     m
 }
 

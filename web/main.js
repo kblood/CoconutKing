@@ -5,19 +5,21 @@ import { hire } from './crew.js'
 import { createInput } from './input.js'
 import { createAudio } from './audio.js'
 import { createHud } from './hud.js'
+import { t } from './strings.js'
 
 const args = new URLSearchParams(location.search), test = args.has('test'), KEY = 'coconut-king', $ = id => document.getElementById(id)
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(KEY + k)) ?? d } catch { return d } }, write = (k, v) => { try { localStorage.setItem(KEY + k, JSON.stringify(v)) } catch {} }
+const startLang = () => { const l = args.has('lang') ? args.get('lang') : read('.settings', {}).lang; return l === 'da' ? 'da' : 'en' } // English unless the player chose Danish
 const SAY = [['king', ['hello', 'sun', 'water', 'moon', 'one', 'two', 'open', 'party', 'bring']], ['sign', ['beach', 'camp', 'sun', 'water', 'moon']], ['hero', { 10: 'boulder', 11: 'nococonut', 12: 'nobanana', 13: 'fall' }], null, ['monkey', ['dizzy', 'friend', 'here']]]
-const TOAST = { 1: 'got.banana', 2: 'got.heart', 3: 'got.mouth.1', 4: 'got.mouth.2', 6: 'got.fall', 7: 'got.all', 10: 'got.idol.0', 11: 'got.idol.1', 12: 'got.idol.2' }, ICON = ['treasure', 'idol', 'heart', 'banana', 'coconut', 'monkey', 'checkpoint'], PROMPT = ['', 'dig', 'open', 'feed', 'take', 'talk', 'grab', 'release', 'place']
+const TOAST = { 1: 'got.banana', 2: 'got.heart', 3: 'got.mouth.1', 4: 'got.mouth.2', 6: 'got.fall', 7: 'got.all', 10: 'got.idol.0', 11: 'got.idol.1', 12: 'got.idol.2', 13: 'fell.bunch' }, ICON = ['treasure', 'idol', 'heart', 'banana', 'coconut', 'monkey', 'checkpoint'], PROMPT = ['', 'dig', 'open', 'feed', 'take', 'talk', 'grab', 'release', 'place']
 const TREASURES = [[-17, 146], [62.5, 85.5], [-121, 13], [-91, -45], [-62, -80], [-12, -104], [125, 24], [31, 34], [-38, 104], [58, -66], [-30, 34], [45.5, -92]], PLACES = { camp: [0, 122], gate: [0, -30], sun: [34, -62], water: [-72, -58], moon: [104, -30] }
 const FOV = 1.02
 
-boot().catch(err => { console.error(err); const da = !/^en/.test(navigator.language || 'da'), old = /no-webgl2/.test(err.message); $('oops').textContent = old ? (da ? 'Din browser kan ikke vise WebGL2, som spillet tegnes med.' : 'Your browser cannot show WebGL2, which draws the game.') : (da ? 'Noget gik galt: ' : 'Something went wrong: ') + err.message; $('oops').hidden = false })
+boot().catch(err => { console.error(err); const lang = startLang(), old = /no-webgl2/.test(err.message); $('oops').textContent = old ? t(lang, 'error.webgl') : t(lang, 'error.generic') + ' ' + err.message; $('oops').hidden = false })
 
 async function boot() {
   const canvas = $('view'), touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches
-  const set = Object.assign({ quality: -1, volume: .8, music: .7, effects: .7, steps: false, crickets: false, invertY: false, sensitivity: 1, lang: /^(da|nb|nn|no|sv)/.test(navigator.language) ? 'da' : 'en' }, read('.settings', {})); if (args.has('lang')) set.lang = args.get('lang')
+  const set = Object.assign({ quality: -1, volume: .8, music: .7, effects: .7, steps: false, crickets: false, invertY: false, sensitivity: 1, lang: 'en' }, read('.settings', {})); if (args.has('lang')) set.lang = args.get('lang')
   if (typeof set.music === 'boolean') set.music = set.music ? .7 : 0 // it was a switch once
   const gfx = new Renderer(canvas), auto = !args.has('q'); let tier = args.has('q') ? +args.get('q') : set.quality >= 0 ? set.quality : guess(gfx.gl, touch), chosen = args.has('q') || set.quality >= 0
   let mode = 'load', hud, input, audio, core, s = null, saved = read('.save', null), last = 0, dirty = true, map = null, hurt = 0, terrain, ended = false

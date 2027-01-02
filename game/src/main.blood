@@ -80,6 +80,18 @@ priv fn game_start(mut g: Game, hs: [f32], st: [Inst], cs: [u32], ks: [f32]) {
     let a = gs[0].apes[i.to_u64()]
     out[0] = a.p.x; out[1] = a.p.y; out[2] = a.p.z; out[3] = a.mood.to_f32(); out[4] = a.goal.to_f32()
 }
+/// For the tests: banana tree `i` (0-2 trunk, 3 bunch hangs, 4 when it grows one again, 5 trees in all), and how many knocked-down bunches
+/// lie on the ground (6), with the last one's place (7-9).
+@export("ck_tree") pub fn tree_out(mut gs: [Game], i: u32, mut out: [f32]) {
+    let g = gs[0]
+    let t = g.trees[i.to_u64()]
+    out[0] = t.p.x; out[1] = t.p.y; out[2] = t.p.z; out[3] = t.bunch.to_f32(); out[4] = t.until; out[5] = g.ntrees.to_f32(); out[6] = 0.0
+    for q in 0..PICKS { let k = g.picks[q]; if k.kind == BANANA_BUNCH && k.once == 2 { out[6] += 1.0; out[7] = k.p.x; out[8] = k.p.y; out[9] = k.p.z } }
+}
+/// For the tests: throws a coconut from a point with a velocity, as if from the hero's hand.
+@export("ck_throw") pub fn throw_out(mut gs: [Game], fx: f32, fy: f32, fz: f32, vx: f32, vy: f32, vz: f32) {
+    throw_with(mut gs[0], vec(fx, fy, fz), vec(vx, vy, vz), 0)
+}
 @export("ck_load") pub fn game_load(mut gs: [Game], from: [f32]) { load_into(mut gs[0], from) }
 priv fn load_into(mut g: Game, s: [f32]) {
     if s[0] != 1.0 { return }

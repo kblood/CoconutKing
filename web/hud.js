@@ -74,13 +74,18 @@ function parchmentSvg() {
 }
 const TAIL_SVG = '<svg class="ck-tail" viewBox="0 0 40 60" aria-hidden="true"><path d="M8 58 C4 42 28 40 25 26 C22 13 10 15 14 6" fill="none" stroke="#3a2210" stroke-width="11" stroke-linecap="round"/><path d="M8 58 C4 42 28 40 25 26 C22 13 10 15 14 6" fill="none" stroke="#c77b2c" stroke-width="5" stroke-linecap="round"/></svg>'
 
+// Flags drawn as inline SVG (Windows does not show flag emoji). Union Jack for English, Dannebrog for Dansk.
+const FLAG = {
+  da: '<svg class="ck-flag-svg ck-fl-da" viewBox="0 0 37 28" aria-hidden="true"><rect width="37" height="28" fill="#c8102e"/><rect x="12" width="8" height="28" fill="#fff"/><rect y="10" width="37" height="8" fill="#fff"/></svg>',
+  en: '<svg class="ck-flag-svg ck-fl-en" viewBox="0 0 60 30" aria-hidden="true"><rect width="60" height="30" fill="#012169"/><path d="M0 0 L60 30 M60 0 L0 30" stroke="#fff" stroke-width="6"/><path d="M0 0 L60 30 M60 0 L0 30" stroke="#c8102e" stroke-width="2.5"/><path d="M30 0 V30 M0 15 H60" stroke="#fff" stroke-width="10"/><path d="M30 0 V30 M0 15 H60" stroke="#c8102e" stroke-width="6"/></svg>'
+}
 const svgIcon = (name) => `<svg class="ck-ico" viewBox="0 0 24 24" aria-hidden="true">${ICON[name] || ICON.coconut}</svg>`
 const heartSvg = `<svg class="ck-heart-svg" viewBox="0 0 24 24" aria-hidden="true"><path class="ck-heart-base" d="${HEART_D}"/><path class="ck-heart-fill" d="${HEART_D}"/><path class="ck-heart-hl" d="M6.1 8.2 Q6.5 5.9 8.8 5.6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" opacity=".75"/></svg>`
 
 const wrapAngle = (a) => ((a % TAU) + TAU + Math.PI) % TAU - Math.PI
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 const pct = (v) => clamp(v, 0, 100).toFixed(2) + '%'
-const distLabel = (d) => (d >= 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m')
+const distLabel = (d, T) => (d >= 1000 ? (d / 1000).toFixed(1) + ' ' + T('unit.km') : Math.round(d) + ' ' + T('unit.m'))
 
 const CSS = `
 .ck-root{position:absolute;inset:0;z-index:10;pointer-events:none;overflow:hidden;--ck-u:clamp(22px,4.6vh,48px);font-family:"Trebuchet MS","Segoe UI",system-ui,"Helvetica Neue",Arial,sans-serif;font-weight:900;color:#3a2210;line-height:1.15;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
@@ -119,6 +124,16 @@ const CSS = `
 .ck-subtitle{margin:.4em 0 1.2em;font-size:clamp(14px,3vh,22px);color:#fff4c7;text-shadow:0 2px 0 #3a2210}
 .ck-menu{pointer-events:none;display:flex;flex-direction:column;align-items:center}
 .ck-menu .ck-btn{min-width:min(70vw,300px)}
+.ck-flags{pointer-events:none;display:flex;flex-wrap:wrap;justify-content:center;gap:10px 12px;margin-top:.9em;max-width:92vw}
+.ck-flag{pointer-events:auto;font:inherit;font-weight:900;font-size:clamp(13px,2.4vh,17px);color:#3a2210;display:inline-flex;align-items:center;gap:.5em;min-height:44px;margin:0;padding:.3em .9em .3em .4em;background:linear-gradient(#f7e7bd,#e0c183);border:3px solid #3a2210;border-radius:999px;box-shadow:0 3px 0 #3a2210;cursor:pointer;opacity:.7;touch-action:manipulation;transition:transform .12s ease,box-shadow .12s ease,opacity .12s ease}
+.ck-flag:hover{opacity:.95;transform:translateY(-2px)}
+.ck-flag:active{transform:translateY(3px);box-shadow:0 1px 0 #3a2210}
+.ck-flag:focus-visible{outline:4px solid #fff;outline-offset:3px}
+.ck-flag[aria-pressed="true"]{opacity:1;background:linear-gradient(#ffe68f,#f3b53c);box-shadow:inset 0 3px 0 rgba(255,255,255,.5),0 3px 0 #3a2210;outline:3px solid #fff;outline-offset:2px}
+.ck-flag-svg{display:block;flex:none;height:1.3em;border:2px solid #3a2210;border-radius:3px;background:#fff}
+.ck-flag-svg.ck-fl-da{width:1.72em}
+.ck-flag-svg.ck-fl-en{width:2.6em}
+.ck-flag-name{white-space:nowrap}
 @media (min-width:900px) and (min-aspect-ratio:4/3){.ck-title{align-items:flex-end;padding-right:3vw;background:linear-gradient(90deg,rgba(30,40,10,0) 55%,rgba(30,40,10,.5) 100%)}.ck-title>*{width:min(37vw,700px)}.ck-title .ck-logo{font-size:min(12vh,4.1vw);white-space:nowrap}}
 .ck-loading{background:radial-gradient(ellipse at 50% 35%,#7fcf5a 0%,#2f7d32 60%,#173d1a 100%);color:#fff4c7}
 .ck-coco{position:relative;width:clamp(120px,28vh,240px);height:clamp(120px,28vh,240px);border-radius:50%;background:radial-gradient(circle at 35% 30%,#a8733c,#6b3f1b 70%);border:6px solid #3a2210;box-shadow:0 8px 0 #1d1108,inset -12px -14px 0 rgba(0,0,0,.25);overflow:hidden;animation:ck-bob 1.6s ease-in-out infinite}
@@ -240,7 +255,7 @@ export function createHud(root, options = {}) {
   const doc = root.ownerDocument || globalThis.document
   const on = typeof options.on === 'function' ? options.on : () => {}
   const touch = !!options.touch
-  let lang = options.lang === 'en' ? 'en' : 'da'
+  let lang = options.lang === 'da' ? 'da' : 'en'
   const cfg = Object.assign({ quality: 0, volume: 0.8, music: 0.7, effects: 0.7, steps: false, crickets: false, invertY: false, sensitivity: 1 }, options.settings)
 
   // Memo of last values written. A write happens only when a value differs from the last one.
@@ -273,6 +288,7 @@ export function createHud(root, options = {}) {
   const bind = (e, key, attr) => {
     bound.push([e, key, attr || 'text'])
     if (attr === 'label') e.setAttribute('aria-label', T(key))
+    else if (attr === 'title') e.title = T(key)
     else e.textContent = T(key)
     return e
   }
@@ -360,6 +376,22 @@ export function createHud(root, options = {}) {
   titleLayer.appendChild(logo)
   titleLayer.appendChild(subtitle)
   titleLayer.appendChild(titleMenu)
+  // Flag row on the title screen: the same choice as the settings control.
+  const flagBtn = (code) => {
+    const b = make('button', 'ck-flag', FLAG[code])
+    b.appendChild(bind(make('span', 'ck-flag-name'), 'lang.' + code))
+    bind(b, 'lang.pick.' + code, 'label')
+    bind(b, 'lang.pick.' + code, 'title')
+    b.addEventListener('click', () => chooseLang(code))
+    return b
+  }
+  const flagDa = flagBtn('da')
+  const flagEn = flagBtn('en')
+  const flagRow = bind(make('div', 'ck-flags'), 'language', 'label')
+  flagRow.setAttribute('role', 'group')
+  flagRow.appendChild(flagDa)
+  flagRow.appendChild(flagEn)
+  titleLayer.appendChild(flagRow)
 
   // In-game HUD.
   const hudLayer = make('div', 'ck-layer ck-hud ck-hidden')
@@ -570,8 +602,8 @@ export function createHud(root, options = {}) {
     })
     return [key, b]
   })
-  const langDa = make('button', 'ck-btn', 'Dansk')
-  const langEn = make('button', 'ck-btn', 'English')
+  const langDa = bind(make('button', 'ck-btn'), 'lang.da')
+  const langEn = bind(make('button', 'ck-btn'), 'lang.en')
   const langSeg = make('div', 'ck-seg')
   langSeg.appendChild(langDa)
   langSeg.appendChild(langEn)
@@ -601,8 +633,7 @@ export function createHud(root, options = {}) {
   function syncSettings() {
     qBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(i === cfg.quality)))
     for (const [key, b] of switches) b.setAttribute('aria-pressed', String(!!cfg[key]))
-    langDa.setAttribute('aria-pressed', String(lang === 'da'))
-    langEn.setAttribute('aria-pressed', String(lang === 'en'))
+    for (const [code, b] of [['da', langDa], ['en', langEn], ['da', flagDa], ['en', flagEn]]) b.setAttribute('aria-pressed', String(lang === code))
     for (const [key, r] of loudness) r.value = String(Math.round(cfg[key] * 100))
     sens.value = String(cfg.sensitivity)
   }
@@ -769,7 +800,7 @@ export function createHud(root, options = {}) {
       const at = parseFloat(p.left)
       const free = !p.edge && taken.every((q) => Math.abs(q - at) > (innerWidth < 900 ? 18 : 11))
       if (free) taken.push(at)
-      const label = free && Number.isFinite(m.dist) ? distLabel(m.dist) : ''
+      const label = free && Number.isFinite(m.dist) ? distLabel(m.dist, T) : ''
       if (e.label !== label) {
         e.label = label
         e.lab.textContent = label
@@ -969,7 +1000,7 @@ export function createHud(root, options = {}) {
     if (!endState) return
     while (endStats.firstChild) endStats.removeChild(endStats.firstChild)
     const a = make('div')
-    a.textContent = T('end.time') + ': ' + endState.minutes + ' min'
+    a.textContent = T('end.time') + ': ' + endState.minutes + ' ' + T('unit.min')
     const b = make('div')
     b.textContent = T('end.treasures') + ': ' + endState.treasures + '/' + endState.total
     endStats.appendChild(a)
@@ -1075,6 +1106,7 @@ export function createHud(root, options = {}) {
     root.setAttribute('lang', lang)
     for (const [e, key, attr] of bound) {
       if (attr === 'label') e.setAttribute('aria-label', T(key))
+      else if (attr === 'title') e.title = T(key)
       else if (attr === 'logo') fillLogo(e, T(key))
       else e.textContent = T(key)
     }

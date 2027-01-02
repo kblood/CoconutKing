@@ -1,4 +1,4 @@
-// All player-facing text for The Coconut King. Danish first, English second.
+// All player-facing text for The Coconut King. English first (the default), Danish second.
 // Both languages must have the same keys. t(lang, key) falls back to English, then to the key itself.
 
 export const strings = {
@@ -22,6 +22,15 @@ export const strings = {
     'steps': 'Lyd af fodtrin',
     'crickets': 'Fårekyllinger',
     'language': 'Sprog',
+    'lang.da': 'Dansk',
+    'lang.en': 'English',
+    'lang.pick.da': 'Skift til dansk',
+    'lang.pick.en': 'Skift til engelsk',
+    'unit.m': 'm',
+    'unit.km': 'km',
+    'unit.min': 'min',
+    'error.webgl': 'Din browser kan ikke vise WebGL2, som spillet tegnes med.',
+    'error.generic': 'Noget gik galt:',
     'invertY': 'Vend musen op og ned',
     'sensitivity': 'Følsomhed',
     'map': 'Kort',
@@ -78,6 +87,7 @@ export const strings = {
     'got.banana': '+1 banan',
     'got.heart': 'Et hjerte mere',
     'got.checkpoint': 'Checkpoint nået',
+    'fell.bunch': 'Bananerne falder ned!',
     'got.idol.0': 'Solidolet fundet!',
     'got.idol.1': 'Vandidolet fundet!',
     'got.idol.2': 'Måneidolet fundet!',
@@ -136,6 +146,15 @@ export const strings = {
     'steps': 'Footstep sounds',
     'crickets': 'Crickets',
     'language': 'Language',
+    'lang.da': 'Dansk',
+    'lang.en': 'English',
+    'lang.pick.da': 'Switch to Danish',
+    'lang.pick.en': 'Switch to English',
+    'unit.m': 'm',
+    'unit.km': 'km',
+    'unit.min': 'min',
+    'error.webgl': 'Your browser cannot show WebGL2, which draws the game.',
+    'error.generic': 'Something went wrong:',
     'invertY': 'Invert mouse Y',
     'sensitivity': 'Sensitivity',
     'map': 'Map',
@@ -192,6 +211,7 @@ export const strings = {
     'got.banana': '+1 banana',
     'got.heart': 'One more heart',
     'got.checkpoint': 'Checkpoint reached',
+    'fell.bunch': 'The bananas fall down!',
     'got.idol.0': 'The Sun idol found!',
     'got.idol.1': 'The Water idol found!',
     'got.idol.2': 'The Moon idol found!',

@@ -77,9 +77,15 @@ pub const ROUTE: u64 = 128
 pub struct Route { pub n: u32, pub k: u32, pub at: [u32; 128] }
 @derive(Copy) @repr(C)
 pub struct Nut { pub p: bloodshot.V3, pub v: bloodshot.V3, pub life: f32, pub from_ape: u32, pub spin: f32, pub live: u32 }
-/// Something to pick up: 0 nothing, else the kind of model.
+/// Something to pick up: 0 nothing, else the kind of model. `once` 2: a bunch knocked off a tree, gone after one pickup.
 @derive(Copy) @repr(C)
 pub struct Pick { pub p: bloodshot.V3, pub kind: u32, pub wait: f32, pub once: u32 }
+/// A banana tree at its foot. `bunch` 1 while the bunch hangs from it; otherwise it grows a new one at game time `until`.
+@derive(Copy) @repr(C)
+pub struct Grove { pub p: bloodshot.V3, pub bunch: u32, pub until: f32 }
+pub const TREES: u64 = 160
+/// Seconds of game time before a knocked-down banana tree grows a new bunch.
+pub const BUNCH_REGROW: f32 = 90.0
 @derive(Copy) @repr(C)
 pub struct Part { pub p: bloodshot.V3, pub v: bloodshot.V3, pub life: f32, pub full: f32, pub size: f32, pub kind: u32, pub color: u32 }
 @derive(Copy) @repr(C)
@@ -151,6 +157,9 @@ pub struct Game {
     pub ev: [Event; 48]
     pub nev: u32
     pub routes: [Route; 14]
+    /// The banana trees: where each stands, whether its bunch still hangs, and when an empty one grows a new bunch (game time).
+    pub trees: [Grove; 160]
+    pub ntrees: u32
 }
 
 /// Events for the page.

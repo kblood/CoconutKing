@@ -183,6 +183,12 @@ pub fn draw_all(mut g: Game, e: Eye, hs: [f32], mut bones: [f32]) {
         let y = std.f32.sin(t * 2.4 + i.to_f32()) * 0.08
         show(mut g, q.kind, spun(q.p.add(vec(0.0, y + 0.08, 0.0)), t * 1.3 + i.to_f32(), 1.35), white, 0, 0.16 + 0.1 * std.f32.sin(t * 4.0 + i.to_f32()))
     }
+    // The bunch that still hangs from each banana tree, under its crown.
+    for k in 0..g.ntrees.to_u64() {
+        let tr = g.trees[k]
+        if tr.bunch == 0 || tr.p.distance(e.p) > 60.0 { continue }
+        show(mut g, BANANA_BUNCH, spun(tr.p.add(vec(0.0, 2.55, 0.0)), k.to_f32() * 2.1, 1.0), white, 0, 0.0)
+    }
     // Lianas to swing on, and the thick one they hang from.
     for i in 0..VINES {
         let v = g.vines[i]
